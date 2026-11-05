@@ -13,10 +13,13 @@ instead of ``nidaqmx`` directly. Two implementations:
 
 Both present the same contract the source relies on::
 
-    first_index_of_this_read = total_acquired() - avail()
+    first_index_of_this_read = read_pos()
 
 which is what makes an overflow surface as a jump in the sample counter (hence a
-ledger gap) with no special-casing in the source.
+ledger gap) with no special-casing in the source. ``read_pos()`` replaced the
+earlier ``total_acquired() - avail()`` form: those are two separate driver
+queries, and samples landing between them pushed the derived index forward,
+producing phantom gaps followed by an equal count of late/duplicate sweeps.
 """
 
 from __future__ import annotations
@@ -74,6 +77,15 @@ class ReaderBackend(Protocol):
 
     def total_acquired(self) -> int:
         """Cumulative samples-per-channel the device has acquired since start."""
+        ...
+
+    def read_pos(self) -> int:
+        """Absolute index of the next sample-per-channel a read will return.
+
+        Unlike ``total_acquired() - avail()`` this is a single, atomic quantity
+        that only advances when the consumer reads (or when unread samples are
+        overwritten), so it cannot skew while samples land mid-poll.
+        """
         ...
 
     def read_into(self, out: np.ndarray, n: int) -> None:
@@ -201,6 +213,11 @@ class NidaqmxBackend:
     def total_acquired(self) -> int:
         return int(self._task.in_stream.total_samp_per_chan_acquired) if self._task else 0
 
+    def read_pos(self) -> int:
+        # DAQmx_Read_CurrReadPos. Advances only on our reads (and past samples
+        # the driver overwrote), never merely because acquisition continued.
+        return int(self._task.in_stream.curr_read_pos) if self._task else 0
+
     def read_into(self, out: np.ndarray, n: int) -> None:
         import nidaqmx
         try:
@@ -279,6 +296,9 @@ class SimBackend:
 
     def total_acquired(self) -> int:
         return self._last_produced
+
+    def read_pos(self) -> int:
+        return self._consumed
 
     def read_into(self, out: np.ndarray, n: int) -> None:
         if self._pending_overflow:

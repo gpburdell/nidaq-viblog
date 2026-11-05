@@ -186,12 +186,19 @@ class NidaqSource:
         avail = self.backend.avail()
         if avail <= 0:
             return [], diags
-        total = self.backend.total_acquired()
-        first_index = total - avail
+        # One atomic query, not `total_acquired() - avail()`: those are two
+        # separate driver reads, and samples arriving between them skewed the
+        # derived index — which the ledger saw as a gap, then an equal number of
+        # late/duplicate sweeps on the following poll.
+        first_index = self.backend.read_pos()
         if first_index < 0:
             first_index = 0
+        total = first_index + avail
 
-        if self._buf is None or self._buf.shape[1] < avail:
+        # read_many_sample requires the array shape to match the request exactly
+        # (not merely be large enough), and `avail` shrinks as well as grows — so
+        # reallocate whenever the count changes, not only when it grows.
+        if self._buf is None or self._buf.shape[1] != avail:
             self._buf = np.empty((self.plan.n, avail), dtype=np.float64)
 
         try:
