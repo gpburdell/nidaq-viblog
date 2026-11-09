@@ -8,7 +8,7 @@ Design in one paragraph: all configured channels sit in a single DAQmx task, so
 they share the sample clock (simultaneous sampling across modules). Each poll we
 read every available sample and turn it into one ``SweepData`` per module. The
 per-module sample index comes straight from the driver's read position
-(``first_index = read_position()``, race-free) — so if the host buffer ever
+(``first_index = read_pos()``, race-free) — so if the host buffer ever
 overflows (DAQmx -200279, the wired analog of radio loss), the index jumps, the
 synthesized uint16 tick jumps with it, and viblog's tick ledger records the gap
 with no special-casing here. Timestamps are host-anchored: ``t0`` captured at
@@ -193,10 +193,19 @@ class NidaqSource:
         avail = self.backend.avail()
         if avail <= 0:
             return [], diags
-        total = self.backend.total_acquired()
-        first_index = max(0, self.backend.read_position())
+        # One atomic query, not `total_acquired() - avail()`: those are two
+        # separate driver reads, and samples arriving between them skewed the
+        # derived index — which the ledger saw as a gap, then an equal number of
+        # late/duplicate sweeps on the following poll.
+        first_index = self.backend.read_pos()
+        if first_index < 0:
+            first_index = 0
+        total = first_index + avail
 
-        if self._buf is None or self._buf.shape[1] < avail:
+        # read_many_sample requires the array shape to match the request exactly
+        # (not merely be large enough), and `avail` shrinks as well as grows — so
+        # reallocate whenever the count changes, not only when it grows.
+        if self._buf is None or self._buf.shape[1] != avail:
             self._buf = np.empty((self.plan.n, avail), dtype=np.float64)
 
         try:

@@ -1,0 +1,60 @@
+# Live bench config — matches the actual hookup on cDAQ1Mod1:
+#   ai0 = laser vibrometer (12.5 mV/(mm/s))  <-- NOT logged here, see below
+#   ai1 = accelerometer 1000 mV/g, IEPE 2 mA
+#   ai2 = accelerometer 1000 mV/g, IEPE 2 mA
+#
+# ai0 is deliberately excluded: backends.py builds every channel with
+# add_ai_accel_chan (mV/g) and would (a) drive 2 mA IEPE into the vibrometer's
+# buffered voltage output and (b) scale it as a 12.5 mV/g accelerometer.
+# That's the "Known gap" in viewer/README.md. The vibrometer is covered live by
+# viewer/vc_viewer.py, which has a proper DAQmx velocity channel for it.
+site: bench
+mode: record
+output_dir: sessions
+source: nidaq
+
+nidaq:
+  chassis: cDAQ1
+  rate_hz: 2560
+  bias_check: true
+  modules:
+    - device: cDAQ1Mod1
+      channels:
+        - physical: ai1
+          sensor: {model: accelerometer, sn: "ai1", sensitivity_mv_per_g: 1000}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "column"
+        - physical: ai2
+          sensor: {model: accelerometer, sn: "ai2", sensitivity_mv_per_g: 1000}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "mid-bay"
+
+raw:
+  segment_seconds: 60
+
+processing:
+  enabled: true
+  window_s: 1.0
+  hp_hz: 0.5
+  modalities: [accel]
+  segment_seconds: 900
+
+trigger:
+  enabled: false
+  threshold_g: 0.01
+  channels: []
+  pre_roll_s: 10
+  post_roll_s: 30
+  hold_off_s: 5
+
+ring_seconds: 120
+
+control:
+  port: 47555
+
+poll_ms: 100
+health_interval_s: 5
