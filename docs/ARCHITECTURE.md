@@ -12,8 +12,8 @@ NI-specific parts. Options, in order of preference:
 
 | Option | Mechanism | Notes |
 |---|---|---|
-| **A (recommended)** | uv git dependency: `viblog = { git = "https://github.com/gpburdell/hbk_viblog" }` | Clean versioning; corporate proxy may need `UV_SYSTEM_CERTS=1` |
-| B | local path dependency on `C:\Temp\mscl` (`[tool.uv.sources] viblog = { path = ... , editable = true }`) | Best while both evolve on one machine; pair with A for reproducibility |
+| A (off-machine) | uv git dependency: `viblog = { git = "https://github.com/gpburdell/hbk_viblog" }` | Clean versioning; corporate proxy may need `UV_SYSTEM_CERTS=1` |
+| **B (in use)** | local path dependency on the hbk checkout `C:\Temp\hbk_viblog-main\hbk_viblog-main` (`[tool.uv.sources] viblog = { path = "../../hbk_viblog-main/hbk_viblog-main", editable = true }`) | Best while both evolve on one machine; pair with A for reproducibility |
 | C | vendor-copy `viblog/` subpackages | Last resort; forfeits upstream fixes |
 
 Installing viblog pulls `pymscl` (harmless — a wheel exists; MSCL is simply

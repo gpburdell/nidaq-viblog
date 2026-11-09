@@ -3,13 +3,22 @@ __pycache__/
 *.py[cod]
 .venv/
 *.egg-info/
+dist/
+build/
 .pytest_cache/
 .ruff_cache/
 
-# Acquisition output
+# Data — session recordings are never committed
 sessions/
 *.parquet
+spike/out/
 
-# OS
-Thumbs.db
+# OS / editor
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local agent/editor state
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

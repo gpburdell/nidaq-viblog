@@ -1,20 +1,22 @@
-"""nidaq-viblog CLI — the thin wrapper that chooses the NI DAQ source.
+"""nidaq-viblog CLI — the same commands as ``viblog``, on a wired NI DAQ chassis.
 
-Everything after acquisition is viblog's and works on the session directory
-unchanged, so the live UI, runtime control, and review are viblog's own
-commands (they are source-agnostic):
-
-    viblog serve  --root sessions          # live web UI + session browser
-    viblog ctl    status | set ...         # runtime control of a running session
-    viblog review [session]                # interactive HTML review
-
-This CLI provides only what is NI-specific:
-
-    nidaq-viblog run --config bench.yaml               record from the chassis
-    nidaq-viblog run --config bench.yaml --simulate    prove the pipeline (viblog SimSource)
-    nidaq-viblog run --config bench.yaml --sim-nidaq    exercise NidaqSource w/o hardware
+Commands:
+    nidaq-viblog run --config bench.yaml               record/monitor from the chassis
+    nidaq-viblog run --config bench.yaml --sim-nidaq   NidaqSource on its simulation backend
+    nidaq-viblog run --config bench.yaml --simulate    viblog's own SimSource (wiring proof)
+    nidaq-viblog serve                                 live web UI + session browser
+    nidaq-viblog ctl status | set ...                  runtime control of a running session
+    nidaq-viblog review [session]                      interactive HTML review
+    nidaq-viblog report [session]                      matplotlib/DOCX appendix + CSV tables
+    nidaq-viblog summary [session]                     1 s DG11 time history + VC percentiles
     nidaq-viblog init-config bench.yaml                write a commented config template
     nidaq-viblog devices                               enumerate NI-DAQmx devices
+
+Only ``run`` (the acquisition source), ``init-config`` (the wired sensor table)
+and ``devices`` are NI-specific. ``serve``, ``ctl``, ``review``, ``report`` and
+``summary`` work on the session directory and are viblog's own commands, passed
+through unchanged — so the UI, reports and runtime control are identical to the
+wireless kit's.
 """
 
 from __future__ import annotations
@@ -25,6 +27,16 @@ import sys
 from pathlib import Path
 
 from nidaq_viblog import __version__
+
+# Source-agnostic commands delegated verbatim to viblog's CLI.
+SHARED_COMMANDS = {
+    "serve": "start the local web service (live UI + sessions)",
+    "ctl": "talk to a running session (runtime control API)",
+    "review": "build an interactive HTML review of a session",
+    "report": "generate matplotlib/DOCX report + CSV tables",
+    "summary": "report from the 1 s summary: DG11 time history + VC percentile "
+               "spectra (DOCX/PNG/CSV)",
+}
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -38,12 +50,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
               f"Create one with:  nidaq-viblog init-config {args.config}", file=sys.stderr)
         return 2
 
-    session_cfg, nidaq_cfg = load(args.config)
+    try:
+        session_cfg, nidaq_cfg = load(args.config)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
 
     simulate = bool(args.simulate or args.sim_nidaq)
     if args.simulate:
-        # Dependency-wiring proof (WORKPLAN phase 0): viblog's own SimSource,
-        # driven entirely through this repo's CLI.
+        # Dependency-wiring proof: viblog's own SimSource driven through this CLI.
         from viblog.acquisition.sim import SimNodeSpec, SimSource
         specs = [SimNodeSpec(address=n.address, sample_rate_hz=n.sample_rate_hz,
                              n_channels=n.n_channels, tones=n.tones or [(12.5, 0.001)],
@@ -51,7 +66,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
                  for n in session_cfg.sim_nodes]
         if not specs:
             specs = [SimNodeSpec(address=nidaq_cfg.modules[0].index,
-                                 sample_rate_hz=nidaq_cfg.rate_hz, n_channels=1)]
+                                 sample_rate_hz=nidaq_cfg.rate_hz,
+                                 n_channels=len(nidaq_cfg.modules[0].channels))]
         source = SimSource(specs)
     elif args.sim_nidaq:
         # Exercise THIS project's NidaqSource end-to-end without a chassis.
@@ -113,7 +129,17 @@ def _cmd_devices(args: argparse.Namespace) -> int:
     return 0
 
 
+def _delegate(argv: list[str]) -> int:
+    """Run a source-agnostic command through viblog's own CLI."""
+    from viblog.cli import main as viblog_main
+    return viblog_main(argv)
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in SHARED_COMMANDS:
+        return _delegate(argv)
+
     parser = argparse.ArgumentParser(prog="nidaq-viblog", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=f"nidaq-viblog {__version__}")
@@ -129,6 +155,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--duration", type=float, default=None,
                        help="seconds (default: until Ctrl+C)")
     p_run.set_defaults(func=_cmd_run)
+
+    # Listed for --help; actually dispatched by _delegate() above.
+    for name, help_text in SHARED_COMMANDS.items():
+        sub.add_parser(name, help=f"{help_text} (see: nidaq-viblog {name} --help)")
 
     p_init = sub.add_parser("init-config", help="write a config template")
     p_init.add_argument("path")

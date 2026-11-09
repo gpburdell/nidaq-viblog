@@ -18,6 +18,7 @@ def test_record_session_writes_clean_dataset(tmp_path):
     session_cfg, nidaq_cfg = load("bench.yaml")
     session_cfg.output_dir = str(tmp_path)
 
+    nidaq_cfg.settle_s = 0.0            # short runs: keep every sample
     source = NidaqSource.with_sim(nidaq_cfg)
     session = Session(session_cfg)
     runner = Runner(session_cfg, source, session, simulate=True)
@@ -43,6 +44,7 @@ def test_monitor_mode_runs_with_trigger(tmp_path):
     session_cfg.trigger.enabled = True
     session_cfg.trigger.threshold_g = 0.01
 
+    nidaq_cfg.settle_s = 0.0            # short runs: keep every sample
     source = NidaqSource.with_sim(nidaq_cfg)
     session = Session(session_cfg)
     runner = Runner(session_cfg, source, session, simulate=True)

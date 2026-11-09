@@ -5,10 +5,10 @@ Status legend: ☐ not started · ◐ in progress · ✅ done
 
 ## Phase 0 — Bootstrap + upstream chunk path ✅ (coded 2026-08-02)
 
-- ✅ Repo scaffold in `C:\Temp\nidaq`: pyproject (uv, Python ≥3.11 — matched to
-  the on-machine viblog venv rather than 3.13), package `nidaq_viblog`, viblog
+- ✅ Repo scaffold: pyproject (uv; Python 3.13 pinned to match viblog), package
+  `nidaq_viblog`, viblog
   as an **editable local path dependency** (`[tool.uv.sources] viblog = { path
-  = "../mscl", editable = true }`; swap for the git source for off-machine repro)
+  = "../../hbk_viblog-main/hbk_viblog-main", editable = true }`; swap for the git source for off-machine repro)
 - ◐ **Upstream PR to hbk_viblog** (chunk-native source path): **deferred, not
   required.** `NidaqSource` emits per-sample `SweepData` and viblog's existing
   runner does its own `contiguous_runs` regrouping — this works with *unmodified*
@@ -24,6 +24,23 @@ Status legend: ☐ not started · ◐ in progress · ✅ done
   `--simulate` (viblog's own SimSource, the dependency-wiring proof) and
   `--sim-nidaq` (this project's `NidaqSource` + simulation backend). Automated
   in `tests/test_end_to_end.py`; full suite green (20 tests)
+
+## Parity with viblog ✅ (2026-11-09)
+
+Brought level with the current hbk_viblog (phases 4–6 there: monitor mode,
+runtime control, live web UI, review, report, 1 s DG11/VC summary, profiles,
+`--tz`/`--units`). Accelerometer configuration (the `nidaq:` table) is the only
+intended difference.
+
+- ✅ Dependency repointed to the on-machine hbk checkout (the old `../mscl` path
+  did not exist, so the project could not install)
+- ✅ CLI: `serve`, `ctl`, `review`, `report`, `summary` passed through to viblog
+  unchanged alongside `run` / `init-config` / `devices`
+- ✅ Config template mirrors viblog's (profile, `ch6_prediction`, accel+vel for the
+  1 s summary, 300 s metrics segments); `bench.yaml` + new `monitor.yaml` presets
+- ✅ Sim-verified: monitor run → live UI/API + `ctl set`; review, report and
+  summary built from NI sessions (`tests/test_cli_parity.py`; 29 tests green)
+- ✅ `docs/GETTING_STARTED.md` for the wired kit
 
 ## Phase 1 — Hardware bench spike ☐ (needs cDAQ + NI-9234 + one IEPE sensor)
 
@@ -70,7 +87,7 @@ assumptions confirmed or corrected in HARDWARE_NOTES.
   clean, `viblog review` renders.** This is the remaining phase-2 gate.
 - **Field-usable wired logger pending only the bench validation above**
 
-## Phase 3 — Monitor mode + trigger validation ☐
+## Phase 3 — Monitor mode + trigger validation ◐ (works in sim; hardware drills ☐)
 
 Expected ~free (all viblog code): monitor preset, metrics sink, trigger with
 pre/post-roll event capture, runtime control. Work here is validation only:
@@ -86,7 +103,7 @@ pre/post-roll event capture, runtime control. Work here is validation only:
   fields (or a generic `extra` dict on health rows — preferred)
 - ☐ Verify live raw + resetting-interval spectra in-browser against hardware
 
-## Phase 5 — Profiles + reports ☐ (shared with viblog phase 6)
+## Phase 5 — Profiles + reports ✅ inherited (viblog phase 6; sim-verified, wired-specific report fields ☐)
 
 DG11 Ch. 6 / Ch. 3-4 profiles and matplotlib/DOCX reporting are planned as
 viblog phase 6 and land there; this project inherits them through the

@@ -7,8 +7,8 @@ viblog's and consumes the same ``(SweepData, DiagRecord)`` stream this produces.
 Design in one paragraph: all configured channels sit in a single DAQmx task, so
 they share the sample clock (simultaneous sampling across modules). Each poll we
 read every available sample and turn it into one ``SweepData`` per module. The
-per-module sample index comes straight from the device's own cumulative counter
-via ``first_index = total_acquired - avail`` — so if the host buffer ever
+per-module sample index comes straight from the driver's read position
+(``first_index = read_position()``, race-free) — so if the host buffer ever
 overflows (DAQmx -200279, the wired analog of radio loss), the index jumps, the
 synthesized uint16 tick jumps with it, and viblog's tick ledger records the gap
 with no special-casing here. Timestamps are host-anchored: ``t0`` captured at
@@ -67,7 +67,7 @@ class _ModuleView:
 
 def channel_plan(config: NidaqConfig) -> ChannelPlan:
     """Flat, task-order channel plan across all modules (backend-agnostic)."""
-    physical, sens, iepe, excit, coupling = [], [], [], [], []
+    physical, sens, iepe, excit, coupling, rng = [], [], [], [], [], []
     for m in config.modules:
         for c in m.channels:
             physical.append(f"{m.device}/{c.physical}")
@@ -75,7 +75,8 @@ def channel_plan(config: NidaqConfig) -> ChannelPlan:
             iepe.append(c.iepe)
             excit.append(c.excitation_a)
             coupling.append(c.coupling)
-    return ChannelPlan(physical, sens, iepe, excit, coupling)
+            rng.append(c.sensor.range_g)
+    return ChannelPlan(physical, sens, iepe, excit, coupling, rng)
 
 
 class NidaqSource:
@@ -91,6 +92,7 @@ class NidaqSource:
         self._last_index = -1          # highest sample index emitted so far
         self._pending_diags: list[DiagRecord] = []
         self._overflow_events = 0
+        self._settle_samples = 0       # samples discarded after start (IEPE/AC settling)
 
         # Per-module views into the flat channel plan (same task order).
         self._modules: list[_ModuleView] = []
@@ -132,6 +134,10 @@ class NidaqSource:
         self._t0_ns = time.time_ns()
         self._t0_set = False
         self._fs = float(info.get("actual_rate_hz", self.config.rate_hz))
+        self._settle_samples = int(round(max(0.0, self.config.settle_s) * self._fs))
+        if self._settle_samples:
+            log.info("Discarding the first %.1f s after start (IEPE/AC-coupling settling)",
+                     self.config.settle_s)
         if abs(self._fs - self.config.rate_hz) > 1e-6:
             log.warning("Requested %.4f S/s but the driver is running at %.4f S/s "
                         "(coerced to the NI-9234 ladder)", self.config.rate_hz, self._fs)
@@ -156,6 +162,7 @@ class NidaqSource:
                 "identity": identity.get(mv.device, identity),
                 "requested_rate_hz": self.config.rate_hz,
                 "actual_rate_hz": self._fs,
+                "settle_s": self.config.settle_s,
                 "sensors": {
                     c.physical: {
                         "model": c.sensor.model, "sn": c.sensor.sn,
@@ -187,9 +194,7 @@ class NidaqSource:
         if avail <= 0:
             return [], diags
         total = self.backend.total_acquired()
-        first_index = total - avail
-        if first_index < 0:
-            first_index = 0
+        first_index = max(0, self.backend.read_position())
 
         if self._buf is None or self._buf.shape[1] < avail:
             self._buf = np.empty((self.plan.n, avail), dtype=np.float64)
@@ -207,6 +212,14 @@ class NidaqSource:
                 t_ns=time.time_ns(), node=self._modules[0].address,
                 channels={"overflow_event": float(self._overflow_events)}))
             return [], diags
+
+        if first_index + avail <= self._settle_samples:
+            return [], diags                 # still settling: read and discard
+        if first_index < self._settle_samples:
+            skip = self._settle_samples - first_index
+            self._buf[:, :avail - skip] = self._buf[:, skip:avail]
+            first_index += skip
+            avail -= skip
 
         if not self._t0_set:
             # Refine the anchor: the newest sample (index total-1) was acquired

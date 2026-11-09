@@ -101,3 +101,27 @@ def test_actual_rate_readback_flows_into_nodeinfo():
     nodes = src.start()
     assert nodes[0].sample_rate_hz == 2560.0
     assert nodes[0].snapshot["actual_rate_hz"] == 2560.0
+
+
+def test_settle_period_is_discarded_then_ticks_continue():
+    # settle_s=0.1 at 1 kS/s → the first 100 samples are read and dropped.
+    cfg = make_config(rate_hz=1000.0, settle_s=0.1)
+    clock = FakeClock(0.0)
+    src, _ = _source(cfg, clock)
+    nodes = src.start()
+    assert nodes[0].snapshot["settle_s"] == 0.1
+    clock.t = 0.06                       # entirely inside the settle window
+    sweeps, _ = src.get_sweeps()
+    assert sweeps == []
+    clock.t = 0.15                       # straddles the end of the settle window
+    sweeps, _ = src.get_sweeps()
+    assert [s.tick for s in sweeps] == list(range(100, 150))
+    clock.t = 0.2
+    sweeps, _ = src.get_sweeps()
+    assert [s.tick for s in sweeps] == list(range(150, 200))   # contiguous: no ledger gap
+
+
+def test_channel_plan_carries_sensor_range():
+    cfg = make_config()
+    plan = channel_plan(cfg)
+    assert plan.range_g == [0.5]         # 10 V/g on the ±5 V input

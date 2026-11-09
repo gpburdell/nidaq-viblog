@@ -1,4 +1,4 @@
-# Bench config: one NI-9234, one PCB 393B05 on ai0, 2560 S/s (NIH-matched rate).
+# Bench config: one NI-9234, triaxial IEPE test accelerometer on ai0-ai2 (x, y, z), 2048 S/s.
 site: bench
 mode: record
 output_dir: sessions
@@ -6,49 +6,53 @@ source: nidaq
 
 nidaq:
   chassis: cDAQ1
-  rate_hz: 2560
-  bias_check: true
+  rate_hz: 2048                   # native NI-9234 rate (51200/25)
+  bias_check: false               # not possible on the NI-9234 (no DC coupling with IEPE)
+  settle_s: 20                    # discard the IEPE start-up transient (x axis of the
+                                  # test triaxial needs ~15 s to settle from -0.3 g)
   modules:
     - device: cDAQ1Mod1
-      channels:
+      channels:                   # triaxial IEPE test accelerometer (swap for 393B05s later)
         - physical: ai0
-          sensor: {model: PCB 393B05, sn: "12345", sensitivity_mv_per_g: 10000}
+          sensor: {model: triaxial IEPE (test), sn: "", sensitivity_mv_per_g: 1022.5281}
           iepe: true
           excitation_a: 0.002
           coupling: ac
-          orientation: "vertical (Z), slab midbay"
+          orientation: "x"
+        - physical: ai1
+          sensor: {model: triaxial IEPE (test), sn: "", sensitivity_mv_per_g: 939.7713}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "y"
+        - physical: ai2
+          sensor: {model: triaxial IEPE (test), sn: "", sensitivity_mv_per_g: 1083.3009}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "z"
 
 raw:
   segment_seconds: 60
 
 processing:
-  enabled: true
-  window_s: 1.0
-  hp_hz: 0.5
-  modalities: [accel]
-  segment_seconds: 900
-
-trigger:
-  enabled: false
-  threshold_g: 0.01
-  channels: []
-  pre_roll_s: 10
-  post_roll_s: 30
-  hold_off_s: 5
-
-ring_seconds: 120
-
-control:
-  port: 47555
+  modalities: [accel, vel]
 
 poll_ms: 100
 health_interval_s: 5
 
+trigger:
+  threshold_g: 0.005      # low, so a bench tap fires it
+  pre_roll_s: 2
+  post_roll_s: 8
+control:
+  port: 47555
+
 simulate:
   nodes:
     - address: 1
-      sample_rate_hz: 2560
-      n_channels: 1
+      sample_rate_hz: 2048
+      n_channels: 3
       tones: [[12.5, 0.001], [50.0, 0.0005]]
       gaps: []
       bursts: [[3.0, 3.2, 30.0, 0.05]]

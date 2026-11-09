@@ -23,7 +23,7 @@ uv run --no-project viewer/vc_viewer.py --selftest
 ```
 
 `--no-project` keeps uv from trying to build this repo's own environment (which
-needs the `viblog` checkout at `../mscl`); the script declares its dependencies
+needs the `viblog` checkout named in `pyproject.toml`); the script declares its dependencies
 inline (PEP 723), so uv fetches numpy/scipy/pyqtgraph/PyQt6/nidaqmx by itself.
 
 ## Default channel map

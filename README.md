@@ -1,47 +1,97 @@
 # nidaq-viblog — wired vibration logging & monitoring (NI DAQ / NI-9234)
 
-Sibling project to **viblog** (`C:\Temp\mscl`, github.com/gpburdell/hbk_viblog),
-providing the **same functions and features** — full-capture recording,
-long-term monitoring with windowed metrics + triggered raw capture, live web
-UI, session review, DG11/VC evaluation — but targeting **wired NI DAQ
-hardware**: IEPE accelerometers (e.g. PCB 393B05) on an **NI-9234** C-Series
-module in a cDAQ chassis, driven through **nidaqmx-python**.
+Logging and near-real-time processing for **IEPE accelerometers** (e.g. PCB
+393B05) on an **NI-9234** C-Series module in a **cDAQ** chassis, driven through
+nidaqmx-python, for:
 
-## Why this is a thin project, not a rewrite
+- **Sensitive equipment evaluation** — AISC Design Guide 11 Chapter 6, generic VC
+  curves and manufacturer criteria (velocity modality)
+- **Traditional footfall evaluation** — DG11 Chapters 3/4 (acceleration modality)
 
-viblog was architected around a source-agnostic acquisition protocol
-(`viblog.acquisition.types.SweepSource`): everything downstream — Parquet
-sinks, session dirs, gap ledger, streaming DSP (1 s Hann windows, ANSI S1.11
-1/3-octave, Lx percentile ladders, VC curves), metrics sink, trigger engine,
-runtime control API, live web UI, and the HTML review — consumes that
-protocol and is **reused unchanged**. This project contributes:
+This is the wired sibling of **viblog** (`C:\Temp\hbk_viblog-main\hbk_viblog-main`,
+github.com/gpburdell/hbk_viblog). It has the same features and the same UI: record
+and monitor modes, live web UI, runtime control, interactive review, DOCX report
+and 1 s DG11/VC summary, evaluation profiles. **The only difference is how the
+accelerometers are configured.** viblog reads G-Link node config back from
+EEPROM (set in SensorConnect). Here the `nidaq:` table in the session YAML *is*
+the sensor configuration: physical channel, sensitivity, IEPE, coupling and
+orientation.
 
-1. `NidaqSource` — a continuous nidaqmx acquisition task exposed through the
-   viblog source protocol (plus one small upstream change: a chunk-native
-   source path, see ARCHITECTURE §3)
-2. A config schema for wired sensors (physical channels, sensitivity, IEPE,
-   coupling, orientation) — the wired analog of SensorConnect-owned EEPROM
-3. NI-specific completeness accounting (DAQmx buffer overflow = the wired
-   equivalent of radio loss) and sensor health checks (IEPE bias)
-4. A phase-1 bench spike harness for the real hardware
+## Core principles
 
-The validated NIH post-processing methodology already *came from* this
-hardware family: the NIH wired datasets were 2560 S/s IEPE recordings — a
-native NI-9234 data rate (13.1072 MHz / 256 / 20).
+1. **Logging is the critical path.** In *record* mode the entire raw dataset is
+   written to disk; processing is secondary and queued. Nothing in the live/processing
+   path may jeopardize capture.
+2. **Two modes, one pipeline.** *Record* (short-term measurement, full raw capture)
+   and *monitor* (long-term, windowed metrics only + trigger-based raw capture) are
+   sink presets over the same acquisition core.
+3. **Configure sensors in the YAML; acquire here.** The `nidaq:` table declares the
+   chassis, a native NI-9234 rate, and per channel: sensor model/SN/sensitivity,
+   IEPE excitation, coupling, orientation. It is validated at load time (off-ladder
+   rate, missing sensitivity, trigger threshold vs. sensor range) and recorded in
+   session metadata together with the device identity and the actual rate.
+4. **Prove completeness.** Per-module sample-counter gap ledger (a DAQmx buffer
+   overflow becomes a recorded gap) and buffer watermarks
+   are first-class outputs, live and persisted.
 
-## Documents
+## Layout
 
-| File | Contents |
+| Path | Contents |
 |---|---|
+| `docs/GETTING_STARTED.md` | **Start here:** start the monitor on the chassis (sensor table, trigger, viewer) |
 | `docs/ARCHITECTURE.md` | Reuse strategy, wireless→wired concept mapping, NidaqSource design |
-| `docs/WORKPLAN.md` | Phased plan with verification gates |
+| `docs/WORKPLAN.md` | Phased work plan and status |
 | `docs/HARDWARE_NOTES.md` | NI-9234 / nidaqmx essentials (flagged where bench verification is required) |
+| `spike/` | Phase 1 hardware bench-validation harness (run these first) |
+| `src/nidaq_viblog/` | NI source, wired config schema, CLI |
+| `viewer/` | Standalone real-time VC demo viewer (no session pipeline) |
 
-## Build status (coded 2026-08-02)
+## Quick start
 
-Phases 0 and the software half of phase 2 are implemented and green (20 tests);
-what remains is bench validation on real hardware. See `docs/WORKPLAN.md` for the
-per-item status. What exists now:
+```
+uv sync
+uv run pytest                                # 32 tests, no hardware needed
+
+uv run nidaq-viblog init-config session.yaml # write a commented config template
+uv run nidaq-viblog devices                  # enumerate NI-DAQmx devices
+uv run nidaq-viblog run --config session.yaml --sim-nidaq --duration 10   # no hardware needed
+uv run nidaq-viblog run --config session.yaml                             # live chassis
+uv run nidaq-viblog serve                    # web UI at http://127.0.0.1:8080 (live + sessions)
+uv run nidaq-viblog ctl status               # runtime control from a terminal
+uv run nidaq-viblog review                   # interactive HTML review of the latest session
+uv run nidaq-viblog review sessions/<dir>    # ...or any earlier session
+uv run nidaq-viblog report                   # matplotlib/DOCX appendix + CSV tables
+uv run nidaq-viblog summary                  # 1 s DG11 time history + VC percentiles (DOCX/PNG/CSV)
+```
+
+`--sim-nidaq` runs this project's NI source on a simulated chassis; `--simulate`
+uses viblog's generic simulator instead (pipeline wiring proof).
+
+Review, report and summary all take `--tz` and `--units`. Times default to the
+**recording host's** wall clock and shift with `--tz America/Chicago`, `--tz utc`,
+`--tz local` or a fixed offset such as `--tz -05:00`. Spectra default to **mips**
+(µin/s RMS, with acceleration in in/s²); `--units metric` puts every plotted and
+tabulated quantity in SI (µm/s, m/s²). The web UI takes the same choices as query
+parameters: `/api/sessions/<name>/review?tz=America/Chicago&units=metric`.
+
+Evaluation profiles (`profile:` in the config): `ch34-footfall` — DG11 Ch. 3/4,
+peak-acceleration %g vs Table 4-1 limits (live panel, review panel, report
+figure) alongside the spectra; `ch6-sensitive-equipment` — DG11 Ch. 6, velocity
+modality with VC curves and optional predicted-V₃ overlay (Eq. 6-3 via
+`ch6_prediction:`).
+
+Modes: `record` (`bench.yaml`, full raw capture) and `monitor` (`monitor.yaml`,
+windowed metrics + triggered raw capture around peak-acceleration exceedances —
+long-term logging).
+
+## How it is built
+
+viblog's acquisition protocol (`viblog.acquisition.types.SweepSource`) is
+source-agnostic: everything downstream — Parquet sinks, session dirs, gap
+ledger, streaming DSP, metrics, trigger engine, runtime control, live web UI,
+review, report and summary — consumes that protocol. viblog is therefore a
+**library dependency** (editable local path in `pyproject.toml`), not a copy, and
+this repo contributes only the NI-specific parts:
 
 ```
 src/nidaq_viblog/
@@ -49,53 +99,37 @@ src/nidaq_viblog/
   config.py        wired YAML → (viblog SessionConfig, NidaqConfig) + validation
   backends.py      ReaderBackend: NidaqmxBackend (real, lazy nidaqmx) + SimBackend
   nidaq_source.py  NidaqSource — viblog SweepSource over one DAQmx task
-  cli.py           nidaq-viblog run / init-config / devices
-spike/             phase-1 bench scripts (01 inventory … 05 IEPE bias)
-tests/             rate ladder, config, drain/overflow→gap, end-to-end via Runner
+  cli.py           run / init-config / devices; serve, ctl, review, report and
+                   summary are passed through to viblog unchanged
 ```
+
+Updates to viblog (UI, DSP, reports) arrive here with no code change. If the
+viblog checkout moves, update `[tool.uv.sources]` in `pyproject.toml` (or switch
+to the git source noted there) and re-run `uv sync`.
 
 Design notes worth knowing:
 
-- **Unmodified viblog.** `NidaqSource` emits per-sample `SweepData`; viblog's
-  existing runner regroups them. The chunk-native upstream PR (ARCHITECTURE §3)
-  is deferred as a throughput optimization, not a dependency.
 - **Overflow → gap with no special-casing.** The per-module sample index is the
   device's own cumulative counter (`total_acquired − avail`), so a DAQmx buffer
   overflow (-200279) jumps the index → the synthesized uint16 tick jumps → the
   existing tick ledger records the gap. Proven deterministically in tests.
-- **Hardware-free proof.** `NidaqSource` talks to a `ReaderBackend`, so the whole
-  drain/ledger/sink path runs without the NI driver via `SimBackend`.
-- **Doc correction:** 2048 S/s *is* a native rate (51200/25); the earlier
-  "no native …/2048" note in HARDWARE_NOTES was wrong (see `test_rates.py`).
+- **Units.** Channels are configured in **g** (DAQmx applies the sensitivity), so
+  raw Parquet, trigger thresholds and metrics mean exactly what they do in viblog.
+  A 10 V/g sensor on the ±5 V input clips at ±0.5 g; the config warns when the
+  trigger threshold approaches a sensor's range.
+- **Live UI health card.** The node card is viblog's; on a wired module its RSSI
+  field reads 0 dBm (there is no radio).
+- **Bench-verified (2026-11-09, cDAQ-9171 + NI-9234, triaxial IEPE at 2048 S/s):**
+  zero gaps, exactly 2048 S/s with uniform spacing, review and summary built from
+  the real session. See `docs/HARDWARE_NOTES.md` § Bench findings.
 
-## Usage
+## Stack
 
-```bash
-uv sync                                            # installs viblog (../mscl) + nidaqmx
-uv run nidaq-viblog init-config bench.yaml         # commented template
-uv run nidaq-viblog devices                        # enumerate NI-DAQmx devices
-uv run nidaq-viblog run --config bench.yaml --sim-nidaq --duration 5   # no hardware
-uv run nidaq-viblog run --config bench.yaml        # real chassis (record/monitor per YAML)
-uv run pytest                                      # 20 tests, no hardware needed
-```
+Python 3.13 (uv-managed) · nidaqmx (needs the NI-DAQmx driver/runtime —
+`python -m nidaqmx installdriver`) · viblog (numpy/scipy, polars + Parquet,
+FastAPI + Plotly UI, matplotlib + python-docx reports).
 
-Everything after acquisition is viblog's and is source-agnostic — the live UI,
-runtime control, and review run against the session directory unchanged:
-
-```bash
-viblog serve  --root sessions      #  live web UI + session browser
-viblog ctl    status               #  runtime control of a running session
-viblog review                      #  interactive HTML review of the latest session
-```
-
-## Kickoff for the coding session
-
-1. Read the three docs above, then skim viblog's `docs/ARCHITECTURE.md` and
-   `src/viblog/acquisition/` (`types.py`, `sim.py`, `mscl_io.py`) — NidaqSource
-   mirrors `mscl_io.py`'s role.
-2. Resolve the open questions at the bottom of `docs/WORKPLAN.md` with the owner.
-3. **Next up: the phase-1 hardware spike** (`spike/01`–`05`), then the phase-2
-   bench-validation gate (30-min record, clean ledger, review renders).
-
-Stack: Python ≥3.11 + uv, `nidaqmx` (requires the NI-DAQmx driver/runtime on the
-machine — `python -m nidaqmx installdriver`), viblog as a dependency.
+Methodology (1 s Hann windows, 50 % overlap, percentile ladders Max/L1/L10/L50/L90,
+ANSI S1.11 1/3-octave, √2 peak→RMS, VC curves with 8 Hz corner) is viblog's,
+carried over from the validated NIH pipeline — whose wired datasets were 2560 S/s
+IEPE recordings, a native NI-9234 rate (13.1072 MHz / 256 / 20).

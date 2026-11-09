@@ -82,6 +82,38 @@ peak sitting at the rail is the tell.
 | Silent stop | lost-beacon timeout | USB unplug / chassis power → task exception |
 | Proof of completeness | tick continuity + diagnostics | cumulative sample counter continuity + zero task errors |
 
+## Bench findings (2026-11-09)
+
+Setup: cDAQ-9171 (USB, sn 31463588) + NI 9234 (`cDAQ1Mod1`, sn 22017923),
+NI-DAQmx 20.1, triaxial IEPE test accelerometer on ai0/ai1/ai2 (x/y/z) at
+1022.5281 / 939.7713 / 1033.3009 mV/g, 2 mA excitation, AC coupling, 2048 S/s.
+**Correction:** z is actually 1083.3009 mV/g (calibration sheet; matches the
+DAQExpress task). Sessions recorded on 2026-11-09 used 1033.3009, so their z
+values read 4.8 % high (multiply by 1033.3009 / 1083.3009 = 0.9538).
+
+- **2048 S/s is native** (51200/25); `samp_clk_rate` reads back exactly 2048.0.
+- **Channel range must be passed explicitly.** `add_ai_accel_chan` defaults to
+  ±5 g; with a ~1 V/g sensor the ±5 V input only spans ±4.89 g, so DAQmx
+  rejects the task (-200077, `DAQmx_AI_Min`). Now set per channel to
+  ±5000/sensitivity g. (A 10 V/g 393B05 would have failed the same way at ±0.5 g.)
+- **No DC-coupled IEPE bias check on the 9234.** DC coupling with IEPE
+  excitation is refused (-201172), and a ±30 V range is invalid (input is ±5 V).
+  The open/overcurrent/overload channel properties are "not supported by the
+  device". `bias_check` now defaults to false; channel health has to come from
+  the signal itself (flat / pinned channels).
+- **`read_many_sample` needs an exactly-shaped array** (`[channels, n]`); a
+  larger reusable buffer is rejected. The backend reads into an exact array.
+- **`total_acquired − avail` is racy.** The two counters are read at different
+  instants; the cDAQ delivers in ~208-sample USB bursts, so a burst landing
+  between them shifted the index → false ~208-sample "gaps" with equal late/dup
+  counts every ~11 s. Fixed by indexing from `in_stream.curr_read_pos`
+  (race-free). After the fix: 60 s and 40 s runs, 0 gaps, uniform 488.28 µs
+  sample spacing.
+- **IEPE start-up transient.** After excitation comes on, x started at −0.31 g
+  and needed ~15 s to settle (y/z: < 5 s). `settle_s` (20 s in the presets)
+  discards it. Settled noise floor: ~0.3–0.5 mg RMS per axis on a quiet bench.
+- Poll p95 ≈ 2.7 ms at 100 ms cadence; ~210 samples buffered per poll.
+
 ## To fill in during phase 1 (bench)
 
 - Confirmed rate ladder as coerced by the driver

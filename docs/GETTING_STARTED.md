@@ -1,0 +1,134 @@
+# Getting started — start the monitor
+
+Run all commands from the repo folder (`C:\Temp\nidaq-viblog-main\nidaq-viblog-main`)
+in PowerShell. First time on a machine: `uv sync` (needs the viblog checkout at
+the path in `pyproject.toml`), and install the NI-DAQmx runtime if
+`nidaq-viblog devices` asks for it (`python -m nidaqmx installdriver`).
+
+## 1. Hardware check
+
+1. Plug in the cDAQ chassis (USB or Ethernet) with the NI-9234 module seated and
+   the accelerometers connected.
+2. Confirm the driver sees it:
+   ```
+   uv run nidaq-viblog devices
+   ```
+   You should see the chassis and the module, e.g. `cDAQ1Mod1  NI 9234`. The names
+   come from **NI MAX**. If nothing is listed, check the cable and NI MAX. No
+   software fix will help.
+
+## 2. Configure the accelerometers
+
+Unlike the wireless kit, nothing is stored on the sensors: the `nidaq:` table in
+`monitor.yaml` is the sensor configuration. Edit it to match what is plugged in:
+
+```yaml
+nidaq:
+  chassis: cDAQ1
+  rate_hz: 2048                    # native NI-9234 rate only: 51200/n
+  bias_check: false                # not possible on the NI-9234
+  settle_s: 20                     # seconds discarded after start (IEPE settling)
+  modules:
+    - device: cDAQ1Mod1            # module name from NI MAX
+      channels:
+        - physical: ai0            # the BNC the sensor is plugged into
+          sensor: {model: triaxial IEPE (test), sn: "", sensitivity_mv_per_g: 1022.5281}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "x"
+```
+
+- **Sensitivity** comes from the sensor's calibration sheet, in **mV/g**. A wrong
+  value scales every result. The load step refuses an IEPE channel without one.
+- **Range.** The NI-9234 input is ±5 V, so a sensor clips at 5000 / sensitivity g
+  (±4.9 g for the ~1 V/g test triaxial, ±0.5 g for a 10 V/g PCB 393B05). The
+  range is passed to DAQmx per channel. The config warns if the trigger threshold is
+  close to that.
+- **Rate** must be on the NI-9234 ladder (2048, 2560, 3200, 5120, 12800, 25600, 51200 …).
+  An off-ladder rate is rejected with the rate the driver would have used.
+- **More than one module:** repeat the `- device:` block. Each module appears as
+  one "node" (address 1, 2, … in order) in the UI and reports.
+
+| Module | Channel | Sensor | Sensitivity |
+|---|---|---|---|
+| cDAQ1Mod1 | ai0 / ai1 / ai2 | triaxial IEPE, test (x, y, z) | 1022.5281 / 939.7713 / 1083.3009 mV/g |
+| (later) | | PCB 393B05 | 10000 mV/g each — update the table when it is installed |
+
+- **Settle time.** When IEPE power comes on, the sensor output swings and takes
+  time to settle (the test triaxial's x axis starts at −0.3 g and needs ~15 s).
+  `settle_s` discards that much data at the start of every run, so it never
+  reaches the files or the trigger. `--duration` includes the settle time.
+
+## 3. Set the trigger before you start
+
+`trigger.threshold_g` in `monitor.yaml` is **0.005 g**. If the site background is
+higher than that, the trigger fires within seconds and stays open. Before
+starting, choose one:
+
+- Raise `threshold_g` above the background, to the level you actually want to
+  capture. **Or**
+- Set `trigger.enabled: false` if you only want metrics plus raw recording that
+  you switch on yourself.
+
+You can also change the threshold while the monitor runs, in the viewer or with
+`uv run nidaq-viblog ctl set --threshold-g 0.05`. That change applies only to the
+current run. The next start reads the file again.
+
+## 4. Start (two PowerShell windows)
+
+Window 1, acquisition:
+```
+uv run nidaq-viblog run --config monitor.yaml
+```
+Window 2, viewer:
+```
+uv run nidaq-viblog serve --port 8081
+```
+Open **http://127.0.0.1:8081**. If you see error 10013, the port is in use: pick
+another number.
+
+**Healthy start:** the log says `Discarding the first 20.0 s after start`, the
+first health line shows `SILENT` (still settling — normal), then the run window
+prints lines like `health | n1:OK 2060sw/s ... gaps=0 ... dropped=0`. (The
+sw/s figure jitters a little around 2048 because the cDAQ delivers data in
+bursts; the recorded data is exactly 2048 S/s.)
+
+Continuous raw recording is **off** at start in monitor mode. Turn it on and off
+from the viewer, and add a note so it's clear later why raw was recorded. The
+1-second DG11/VC summary is saved the whole time, whether raw is on or off.
+
+To rehearse without hardware, add `--sim-nidaq` to the run command.
+
+## 5. Stop
+
+1. In the viewer, **turn raw off**. This writes the current raw segment to disk.
+2. Press **Ctrl+C** in window 1. This stops cleanly and saves everything. Then
+   press Ctrl+C in window 2.
+
+If the run was started in the background, Ctrl+C does not reach it. The only way
+to stop it is `taskkill /T /F`, which loses up to 5 minutes of metrics. Starting
+it in its own window, as above, avoids this.
+
+## 6. Reports
+
+```
+uv run nidaq-viblog summary      # DG11 time history + VC percentiles (latest session)
+uv run nidaq-viblog report       # full appendix: raw envelope, spectra, tables
+uv run nidaq-viblog review       # interactive HTML
+```
+Output goes into the session folder under `sessions\`. All three take
+`--units metric` and `--tz`.
+
+## Troubleshooting
+
+| Symptom | Meaning / fix |
+|---|---|
+| `could not import nidaqmx` / driver error | NI-DAQmx runtime missing: `python -m nidaqmx installdriver`, then reboot. |
+| `rate_hz=… is not a native NI-9234 rate` | Pick a rate of 51200/n (e.g. 2560, 12800, 25600). |
+| One channel flat (rms ≈ 0) or stuck near its range | Cable or sensor fault on that channel. Check the BNC, then the sensor. (The NI-9234 cannot run an IEPE bias check, so there is no automatic open/short warning.) |
+| `DAQmx_AI_Min` / `-200077` at start | A channel's sensitivity in the YAML gives a range the ±5 V input can't represent; check the mV/g value. |
+| `DAQmx buffer OVERFLOW` and `gaps=` rising | The host fell behind and samples were lost (recorded as a gap). Close other heavy programs; lower `rate_hz` if it persists. |
+| Device error mid-run | USB unplugged or chassis lost power. Reconnect and start a new run. (Automatic recovery is not built yet — WORKPLAN phase 6.) |
+| `event_open: true` right after start | Trigger threshold is below the background level. See step 3. |
+| `dropped=` keeps rising | Processing can't keep up. Raw recording is unaffected, but metrics and the summary will have gaps. |

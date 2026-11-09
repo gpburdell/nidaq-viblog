@@ -661,7 +661,7 @@ requires-dist = [
     { name = "nidaqmx", specifier = ">=1.0" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "viblog", editable = "../mscl" },
+    { name = "viblog", editable = "../../hbk_viblog-main/hbk_viblog-main" },
 ]
 
 [package.metadata.requires-dev]
@@ -1512,7 +1512,7 @@ wheels = [
 [[package]]
 name = "viblog"
 version = "0.1.0"
-source = { editable = "../mscl" }
+source = { editable = "../../hbk_viblog-main/hbk_viblog-main" }
 dependencies = [
     { name = "fastapi" },
     { name = "matplotlib" },

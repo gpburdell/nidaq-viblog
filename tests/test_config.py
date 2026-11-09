@@ -20,16 +20,33 @@ def test_bench_yaml_loads_both_halves():
     session, nidaq = load(BENCH)
     assert isinstance(session, SessionConfig)
     assert isinstance(nidaq, NidaqConfig)
-    assert nidaq.rate_hz == 2560
+    assert nidaq.rate_hz == 2048
     # module table grafted onto the viblog config as synthesized nodes (orientation)
     assert session.nodes[0].address == nidaq.modules[0].index
-    assert session.nodes[0].orientation["ai0"].startswith("vertical")
+    assert session.nodes[0].orientation == {"ai0": "x", "ai1": "y", "ai2": "z"}
 
 
-def test_sensor_range_computed_from_sensitivity():
-    _, nidaq = load(BENCH)
+SEISMIC_393B05 = """
+    site: t
+    nidaq:
+      rate_hz: 2560
+      modules:
+        - device: cDAQ1Mod1
+          channels:
+            - {physical: ai0, sensor: {model: PCB 393B05, sensitivity_mv_per_g: 10000}}
+"""
+
+
+def test_sensor_range_computed_from_sensitivity(tmp_path):
+    _, nidaq = load(_write(tmp_path, SEISMIC_393B05))
     ch = nidaq.modules[0].channels[0]
     assert ch.sensor.range_g == pytest.approx(0.5)  # 5000 mV / 10000 mV/g
+
+
+def test_bench_triaxial_range():
+    _, nidaq = load(BENCH)
+    ranges = [c.sensor.range_g for c in nidaq.modules[0].channels]
+    assert ranges == pytest.approx([5000 / 1022.5281, 5000 / 939.7713, 5000 / 1083.3009])
 
 
 def test_off_ladder_rate_is_rejected(tmp_path):
@@ -60,12 +77,12 @@ def test_iepe_channel_needs_sensitivity(tmp_path):
         load(cfg)
 
 
-def test_threshold_near_range_warns():
+def test_threshold_near_range_warns(tmp_path):
     # 10 V/g sensor → ±0.5 g; a 0.45 g trigger threshold is within 80% of range.
     session = SessionConfig()
     session.trigger.enabled = True
     session.trigger.threshold_g = 0.45
-    _, nidaq = load(BENCH)
+    _, nidaq = load(_write(tmp_path, SEISMIC_393B05))
     warnings = nidaq.validate(session)
     assert any("range" in w for w in warnings), warnings
 

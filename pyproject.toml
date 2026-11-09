@@ -19,7 +19,7 @@ nidaq-viblog = "nidaq_viblog.cli:main"
 # source (Option A) for reproducible installs off this machine:
 #   viblog = { git = "https://github.com/gpburdell/hbk_viblog" }
 [tool.uv.sources]
-viblog = { path = "../mscl", editable = true }
+viblog = { path = "../../hbk_viblog-main/hbk_viblog-main", editable = true }
 
 [build-system]
 requires = ["hatchling"]

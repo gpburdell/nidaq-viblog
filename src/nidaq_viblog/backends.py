@@ -13,10 +13,14 @@ instead of ``nidaqmx`` directly. Two implementations:
 
 Both present the same contract the source relies on::
 
-    first_index_of_this_read = total_acquired() - avail()
+    first_index_of_this_read = read_position()
 
-which is what makes an overflow surface as a jump in the sample counter (hence a
-ledger gap) with no special-casing in the source.
+the driver's own index of the next unread sample. It only moves when we read (or
+when an overflow discards unread samples), so it is race-free — unlike
+``total_acquired() - avail()``, which reads two counters at different instants
+and mislabels samples whenever a USB transfer lands between them (bench,
+2026-11-09: ~208-sample false gaps + matching late/dup). An overflow surfaces as
+a jump in the position, hence a ledger gap, with no special-casing in the source.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ class Overflow(Exception):
     """Raised by a backend's read when the host buffer overwrote unread samples.
 
     Carries no count: the number lost is inferred by the source from the jump in
-    ``total_acquired() - avail()`` on the next poll (→ ledger gap).
+    ``read_position()`` on the next poll (→ ledger gap).
     """
 
 
@@ -46,12 +50,17 @@ class ChannelPlan:
     """Flat, task-order description of the channels a backend will acquire."""
 
     def __init__(self, physical: list[str], sensitivities_mv_per_g: list[float],
-                 iepe: list[bool], excitation_a: list[float], coupling: list[str]) -> None:
+                 iepe: list[bool], excitation_a: list[float], coupling: list[str],
+                 range_g: list[float] | None = None) -> None:
         self.physical = physical
         self.sensitivities_mv_per_g = sensitivities_mv_per_g
         self.iepe = iepe
         self.excitation_a = excitation_a
         self.coupling = coupling
+        # Full-scale +/- g per channel (input span / sensitivity). DAQmx rejects an
+        # accel channel whose min/max exceed what the +/-5 V input can represent,
+        # and the nidaqmx default (+/-5 g) does exactly that for sensors >= 1 V/g.
+        self.range_g = range_g if range_g is not None else [float("inf")] * len(physical)
 
     @property
     def n(self) -> int:
@@ -74,6 +83,10 @@ class ReaderBackend(Protocol):
 
     def total_acquired(self) -> int:
         """Cumulative samples-per-channel the device has acquired since start."""
+        ...
+
+    def read_position(self) -> int:
+        """Index (since start) of the next sample a read will return."""
         ...
 
     def read_into(self, out: np.ndarray, n: int) -> None:
@@ -115,6 +128,10 @@ class NidaqmxBackend:
         Healthy IEPE sensors sit at their compliance bias (~8–12 V); ~0 V means a
         short, near-rail means open/unpowered (classified in nidaq_source). Done
         in a throwaway voltage task so the real accel task starts clean/AC-coupled.
+
+        NOT usable on the NI-9234 (bench, 2026-11-09): the module refuses DC
+        coupling while IEPE excitation is on (DAQmx -201172), and its +/-5 V input
+        could not see an 8-12 V bias anyway. Keep ``bias_check: false`` there.
         """
         import nidaqmx
         from nidaqmx.constants import (Coupling, ExcitationSource,
@@ -156,24 +173,31 @@ class NidaqmxBackend:
         from nidaqmx.stream_readers import AnalogMultiChannelReader
 
         task = nidaqmx.Task()
-        for i, phys in enumerate(self.plan.physical):
-            excit = (ExcitationSource.INTERNAL if self.plan.iepe[i]
-                     else ExcitationSource.NONE)
-            ch = task.ai_channels.add_ai_accel_chan(
-                phys, sensitivity=self.plan.sensitivities_mv_per_g[i],
-                units=AccelUnits.G, current_excit_source=excit,
-                current_excit_val=self.plan.excitation_a[i])
-            ch.ai_coupling = (Coupling.AC if self.plan.coupling[i] == "ac"
-                              else Coupling.DC)
-        buf = max(int(self.buffer_seconds * self.rate_hz), int(self.rate_hz))
-        task.timing.cfg_samp_clk_timing(
-            self.rate_hz, sample_mode=AcquisitionType.CONTINUOUS,
-            samps_per_chan=buf)
-        task.in_stream.input_buf_size = buf
-        self._actual_rate = float(task.timing.samp_clk_rate)  # driver-coerced truth
-        self._reader = AnalogMultiChannelReader(task.in_stream)
-        identity = self._identity(task)
-        task.start()
+        try:
+            for i, phys in enumerate(self.plan.physical):
+                excit = (ExcitationSource.INTERNAL if self.plan.iepe[i]
+                         else ExcitationSource.NONE)
+                rng = self.plan.range_g[i]
+                limits = ({"min_val": -rng, "max_val": rng}
+                          if rng != float("inf") else {})
+                ch = task.ai_channels.add_ai_accel_chan(
+                    phys, sensitivity=self.plan.sensitivities_mv_per_g[i],
+                    units=AccelUnits.G, current_excit_source=excit,
+                    current_excit_val=self.plan.excitation_a[i], **limits)
+                ch.ai_coupling = (Coupling.AC if self.plan.coupling[i] == "ac"
+                                  else Coupling.DC)
+            buf = max(int(self.buffer_seconds * self.rate_hz), int(self.rate_hz))
+            task.timing.cfg_samp_clk_timing(
+                self.rate_hz, sample_mode=AcquisitionType.CONTINUOUS,
+                samps_per_chan=buf)
+            task.in_stream.input_buf_size = buf
+            self._actual_rate = float(task.timing.samp_clk_rate)  # driver-coerced truth
+            self._reader = AnalogMultiChannelReader(task.in_stream)
+            identity = self._identity(task)
+            task.start()
+        except Exception:
+            task.close()           # release the module so the next run can start
+            raise
         self._task = task
         return {"actual_rate_hz": self._actual_rate, "identity": identity}
 
@@ -201,14 +225,22 @@ class NidaqmxBackend:
     def total_acquired(self) -> int:
         return int(self._task.in_stream.total_samp_per_chan_acquired) if self._task else 0
 
+    def read_position(self) -> int:
+        return int(self._task.in_stream.curr_read_pos) if self._task else 0
+
     def read_into(self, out: np.ndarray, n: int) -> None:
         import nidaqmx
+        # nidaqmx insists on an array of exactly [channels, n] (bench, 2026-11-09);
+        # the source reuses a larger buffer, so read into an exact-size array.
+        exact = out if out.shape[1] == n else np.empty((out.shape[0], n), dtype=out.dtype)
         try:
-            self._reader.read_many_sample(out, number_of_samples_per_channel=n)
+            self._reader.read_many_sample(exact, number_of_samples_per_channel=n)
         except nidaqmx.errors.DaqReadError as e:  # type: ignore[attr-defined]
             if getattr(e, "error_code", None) == DAQMX_OVERWRITE_ERR:
                 raise Overflow(str(e)) from e
             raise
+        if exact is not out:
+            out[:, :n] = exact
 
     def close(self) -> None:
         if self._task is not None:
@@ -279,6 +311,9 @@ class SimBackend:
 
     def total_acquired(self) -> int:
         return self._last_produced
+
+    def read_position(self) -> int:
+        return self._consumed
 
     def read_into(self, out: np.ndarray, n: int) -> None:
         if self._pending_overflow:

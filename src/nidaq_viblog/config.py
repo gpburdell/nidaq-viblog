@@ -39,61 +39,88 @@ TEMPLATE = """\
 # nidaq-viblog session configuration (wired NI DAQ / NI-9234)
 site: bench                       # short site/job label; used in the session dir name
 mode: record                      # record = full raw capture | monitor = metrics + triggered raw
+profile: ch34-footfall            # evaluation profile:
+                                  #   ch34-footfall           DG11 Ch.3/4 traditional footfall
+                                  #                           (acceleration; peak-accel %g vs Table 4-1 limits)
+                                  #   ch6-sensitive-equipment DG11 Ch.6 (velocity; VC curves;
+                                  #                           defaults modalities to [accel, vel])
+                                  #   (empty)                 no evaluation overlay defaults
 output_dir: sessions
 source: nidaq                     # selects the NI DAQ source (this project's default)
 
+# Accelerometer configuration. Unlike the wireless kit (where SensorConnect owns
+# rate/range in node EEPROM), a wired module has no sensor identity of its own:
+# this table IS the sensor configuration, recorded verbatim in session.json.
 nidaq:
   chassis: cDAQ1                  # chassis name from NI MAX (informational / provenance)
   rate_hz: 2560                   # MUST be a native NI-9234 rate: 51200/n, n=1..31.
                                   # 2560 (n=20) matches the NIH reference datasets exactly.
-  bias_check: true                # DC-coupled IEPE bias read at startup (health classifier)
-  modules:
+  bias_check: false               # DC-coupled IEPE bias read at startup. Leave OFF on the
+                                  # NI-9234: it cannot DC-couple with IEPE on (DAQmx -201172)
+  settle_s: 5                     # discard this many seconds after start (IEPE power-up /
+                                  # AC-coupling transient, up to ~0.8 g on the bench)
+  modules:                        # one entry per NI-9234; becomes a "node" (address = index)
     - device: cDAQ1Mod1           # NI-9234 device name from NI MAX
-      channels:
+      # index: 1                  # optional node address (default: 1, 2, ... in order)
+      channels:                   # free-text orientation is recorded in session.json
         - physical: ai0
           sensor: {model: PCB 393B05, sn: "12345", sensitivity_mv_per_g: 10000}
           iepe: true              # IEPE (ICP) excitation on
           excitation_a: 0.002     # excitation current, A (NI-9234 ~2 mA; (verify))
-          coupling: ac            # ac (measurement) | dc (bias read)
+          coupling: ac            # ac (measurement) | dc
           orientation: "vertical (Z), slab midbay"
+
+# Optional, for profile ch6-sensitive-equipment: predicted V3 overlay (Eq. 6-3,
+# inputs per DG11 Ch.6 — fn = min(f_b, f_g), W = effective panel weight)
+# ch6_prediction:
+#   fn_hz: 7.17
+#   weight_kip: 74.5
+#   beta: 0.05
+#   phi: 1.0                      # phi_E * phi_W mode-shape product (Eq. 6-2)
+#   speeds: [slow, moderate, fast]
 
 raw:
   segment_seconds: 60             # one raw Parquet segment per this many seconds
 
-processing:                       # windowed metrics (peak/RMS/1-3-octave); stored in SI
+processing:                       # windowed metrics (peak/RMS/1-3-octave) and the 1 s
+                                  # DG11/VC summary (summary_1s/); stored in SI
   enabled: true                   # forced on in monitor mode
-  window_s: 1.0
-  hp_hz: 0.5
-  modalities: [accel]             # accel | vel | both
-  vel_hp_hz: 1.0
-  segment_seconds: 900
+  window_s: 1.0                   # analysis window (50% overlap)
+  hp_hz: 0.5                      # acceleration high-pass (IEST RP-NANO-201.1)
+  modalities: [accel, vel]        # accel | vel | both; the 1 s summary needs both
+                                  # (DG11 footfall from accel, VC from vel)
+  vel_hp_hz: 1.0                  # high-pass around the velocity integration
+  segment_seconds: 300            # metrics Parquet segment length (= crash-loss bound)
 
 trigger:                          # triggered raw capture (evaluated per window)
   enabled: false                  # monitor mode defaults this to true
   threshold_g: 0.01               # window peak acceleration, g (runtime-changeable)
-  channels: []                    # e.g. [ch1] — empty = any channel (OR logic)
+  channels: []                    # e.g. [ai0] — empty = any channel (OR logic)
   pre_roll_s: 10
   post_roll_s: 30
-  hold_off_s: 5
+  hold_off_s: 5                   # quiet time before an event closes
 
 ring_seconds: 120                 # RAM ring buffer per module (must cover pre_roll)
 
 control:
-  port: 47555                     # localhost control API for `viblog ctl` / web UI (0 = off)
+  port: 47555                     # localhost control API for `nidaq-viblog ctl` and the web UI.
+                                  # Arbitrary local port; must match `nidaq-viblog serve --ctl-port`
+                                  # (both default to 47555). 0 = disabled.
 
 poll_ms: 100                      # drain-loop cadence
-health_interval_s: 5
+health_interval_s: 5              # health-row / status-line cadence
 
-# --- simulate mode (nidaq-viblog run --simulate) ----------------------------
+# --- simulate mode (nidaq-viblog run --simulate ignores nidaq: above) --------
 # Uses viblog's built-in SimSource to prove the pipeline without hardware.
+# (--sim-nidaq instead runs this project's NidaqSource on a simulated chassis.)
 simulate:
   nodes:
     - address: 1
       sample_rate_hz: 2560
       n_channels: 1
       tones: [[12.5, 0.001], [50.0, 0.0005]]   # [freq_hz, peak_amplitude_g]
-      gaps: []
-      bursts: []
+      gaps: []                                  # [[start_s, end_s], ...] dropouts
+      bursts: []                                # [[start_s, end_s, freq_hz, peak_g], ...] transients
 """
 
 
@@ -145,7 +172,8 @@ class ModuleConfig:
 class NidaqConfig:
     chassis: str = "cDAQ1"
     rate_hz: float = 2560.0
-    bias_check: bool = True
+    bias_check: bool = False
+    settle_s: float = 5.0
     modules: list[ModuleConfig] = field(default_factory=list)
 
     @classmethod
@@ -177,7 +205,8 @@ class NidaqConfig:
         cfg = cls(
             chassis=str(nd.get("chassis", "cDAQ1")),
             rate_hz=float(nd.get("rate_hz", 2560)),
-            bias_check=bool(nd.get("bias_check", True)),
+            bias_check=bool(nd.get("bias_check", False)),
+            settle_s=float(nd.get("settle_s", 5.0)),
             modules=modules,
         )
         return cfg

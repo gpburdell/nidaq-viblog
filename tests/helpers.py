@@ -14,7 +14,8 @@ class FakeClock:
         return self.t
 
 
-def make_config(rate_hz: float = 2560.0, modules=None, bias_check: bool = True) -> NidaqConfig:
+def make_config(rate_hz: float = 2560.0, modules=None, bias_check: bool = True,
+                settle_s: float = 0.0) -> NidaqConfig:
     """Build a NidaqConfig without YAML. ``modules`` = list of (device, [ai names])."""
     if modules is None:
         modules = [("cDAQ1Mod1", ["ai0"])]
@@ -30,5 +31,5 @@ def make_config(rate_hz: float = 2560.0, modules=None, bias_check: bool = True) 
                 orientation=f"{device}/{ai}")
                 for ai in chans],
         ))
-    return NidaqConfig(chassis="cDAQ1", rate_hz=rate_hz, bias_check=bias_check,
+    return NidaqConfig(chassis="cDAQ1", rate_hz=rate_hz, bias_check=bias_check, settle_s=settle_s,
                        modules=mods)
