@@ -102,3 +102,39 @@ def test_module_indices_must_be_unique(tmp_path):
     """)
     with pytest.raises(ValueError, match="unique"):
         load(cfg)
+
+
+TWO_TRIAXIALS = """
+    site: t
+    nidaq:
+      rate_hz: 2048
+      modules:
+        - device: cDAQ1Mod1
+          channels:
+            - {physical: ai0, group: A, orientation: x, sensor: {sensitivity_mv_per_g: 1000}}
+            - {physical: ai1, group: A, orientation: y, sensor: {sensitivity_mv_per_g: 1000}}
+            - {physical: ai2, group: A, orientation: z, sensor: {sensitivity_mv_per_g: 1000}}
+            - {physical: ai3, group: B, orientation: x, sensor: {sensitivity_mv_per_g: 1000}}
+        - device: cDAQ1Mod2
+          channels:
+            - {physical: ai0, group: B, orientation: y, sensor: {sensitivity_mv_per_g: 1000}}
+            - {physical: ai1, group: B, orientation: z, sensor: {sensitivity_mv_per_g: 1000}}
+"""
+
+
+def test_two_triaxials_grouped_across_modules(tmp_path):
+    session, nidaq = load(_write(tmp_path, TWO_TRIAXIALS))
+    assert [n.groups for n in session.nodes] == [
+        {"ai0": "A", "ai1": "A", "ai2": "A", "ai3": "B"}, {"ai0": "B", "ai1": "B"}]
+
+
+def test_partial_grouping_is_rejected(tmp_path):
+    body = TWO_TRIAXIALS.replace("{physical: ai1, group: B,", "{physical: ai1,")
+    with pytest.raises(ValueError, match="some channels have a 'group'"):
+        load(_write(tmp_path, body))
+
+
+def test_presets_stay_ungrouped():
+    for p in ("bench.yaml", "monitor.yaml"):
+        session, _ = load(p)
+        assert all(not n.groups for n in session.nodes)   # single triaxial: no selector

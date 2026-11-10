@@ -47,6 +47,12 @@ nidaq:
   close to that.
 - **Rate** must be on the NI-9234 ladder (2048, 2560, 3200, 5120, 12800, 25600, 51200 …).
   An off-ladder rate is rejected with the rate the driver would have used.
+- **More than one sensor:** give every channel a `group:` label, e.g. `A` for the
+  first triaxial and `B` for the second (a group may span modules, e.g. ai3 on
+  module 1 plus ai0/ai1 on module 2). The viewer then shows a **sensor** selector
+  and one sensor at a time. With one sensor, leave `group:` out and the view is
+  unchanged. Note the cDAQ-9171 holds a single module (4 channels); more than
+  four channels needs a multi-slot chassis such as a cDAQ-9174/9178.
 - **More than one module:** repeat the `- device:` block. Each module appears as
   one "node" (address 1, 2, … in order) in the UI and reports.
 
@@ -93,6 +99,12 @@ first health line shows `SILENT` (still settling — normal), then the run windo
 prints lines like `health | n1:OK 2060sw/s ... gaps=0 ... dropped=0`. (The
 sw/s figure jitters a little around 2048 because the cDAQ delivers data in
 bursts; the recorded data is exactly 2048 S/s.)
+
+The live spectra show percentile statistics (Max/L1/L10/L50/L90) that
+accumulate over the selected interval. **Starting continuous raw resets them**, so
+they describe exactly the recorded stretch; the **Reset statistics** button (or
+`uv run nidaq-viblog ctl reset`) restarts them at any time. Each reset is noted in
+the session journal.
 
 Continuous raw recording is **off** at start in monitor mode. Turn it on and off
 from the viewer, and add a note so it's clear later why raw was recorded. The

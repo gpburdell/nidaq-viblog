@@ -69,6 +69,11 @@ nidaq:
           excitation_a: 0.002     # excitation current, A (NI-9234 ~2 mA; (verify))
           coupling: ac            # ac (measurement) | dc
           orientation: "vertical (Z), slab midbay"
+          # group: A              # optional sensor label. Give every channel one when
+                                  # more than one sensor is connected (e.g. two
+                                  # triaxials = groups A and B, which may span modules);
+                                  # the live view then shows one sensor at a time.
+                                  # Leave unset for a single sensor.
 
 # Optional, for profile ch6-sensitive-equipment: predicted V3 overlay (Eq. 6-3,
 # inputs per DG11 Ch.6 — fn = min(f_b, f_g), W = effective panel weight)
@@ -146,6 +151,7 @@ class ChannelConfig:
     excitation_a: float = 0.002
     coupling: str = "ac"                # ac | dc
     orientation: str = ""
+    group: str = ""                     # sensor label (e.g. "A"); "" = ungrouped
 
     @property
     def excitation_source(self) -> str:
@@ -166,6 +172,9 @@ class ModuleConfig:
 
     def orientation_map(self) -> dict[str, str]:
         return {c.physical: c.orientation for c in self.channels if c.orientation}
+
+    def group_map(self) -> dict[str, str]:
+        return {c.physical: c.group for c in self.channels if c.group}
 
 
 @dataclass
@@ -196,6 +205,7 @@ class NidaqConfig:
                     excitation_a=float(ch.get("excitation_a", 0.002)),
                     coupling=str(ch.get("coupling", "ac")).lower(),
                     orientation=str(ch.get("orientation", "")),
+                    group=str(ch.get("group", "") or ""),
                 ))
             modules.append(ModuleConfig(
                 device=str(m["device"]),
@@ -218,6 +228,17 @@ class NidaqConfig:
             raise ValueError("nidaq.modules is empty — declare at least one NI-9234 module")
         if any(not m.channels for m in self.modules):
             raise ValueError("every nidaq module must declare at least one channel")
+
+        # Sensor groups: all or nothing, so no channel drops out of a grouped view.
+        all_ch = [(m.device, c) for m in self.modules for c in m.channels]
+        ungrouped = [f"{d}/{c.physical}" for d, c in all_ch if not c.group]
+        if len(ungrouped) != len(all_ch) and ungrouped:
+            raise ValueError(
+                "nidaq: some channels have a 'group' and some do not — give every "
+                f"channel a group (or none). Missing on: {', '.join(ungrouped)}")
+        devices = [m.device for m in self.modules]
+        if len(set(devices)) != len(devices):
+            raise ValueError(f"module devices must be unique, got {devices}")
 
         # Distinct module indices (they become node addresses in the ledger).
         indices = [m.index for m in self.modules]
@@ -280,7 +301,7 @@ def load(path: str | Path) -> tuple[SessionConfig, NidaqConfig]:
         log.warning("config: %s", w)
     # Synthesized viblog nodes (address = module index) carry orientation forward.
     session.nodes = [
-        NodeConfig(address=m.index, orientation=m.orientation_map())
+        NodeConfig(address=m.index, orientation=m.orientation_map(), groups=m.group_map())
         for m in nidaq.modules
     ]
     return session, nidaq

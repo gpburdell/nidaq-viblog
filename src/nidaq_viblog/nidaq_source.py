@@ -170,6 +170,7 @@ class NidaqSource:
                         "range_g": round(c.sensor.range_g, 4),
                         "iepe": c.iepe, "coupling": c.coupling,
                         "excitation_a": c.excitation_a,
+                        **({"group": c.group} if c.group else {}),
                     }
                     for c in _module_channels(self.config, mv.device)
                 },
