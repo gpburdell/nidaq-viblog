@@ -1156,15 +1156,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pymscl"
-version = "68.3.0"
-source = { registry = "https://pypi.org/simple" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/5d/f0/25c576fc3b329008446911f9d5290698220e454e47838e7a3b27f62243b7/pymscl-68.3.0-cp311-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:7597cedaa86a60a3f953a191af3e2897d89a42754873b6186c4afea6e3e0cd93", size = 7067443, upload-time = "2026-07-30T18:45:53.9Z" },
-    { url = "https://files.pythonhosted.org/packages/79/cd/493416e86498806c6ab9576ff72ae559530e9011d7b1a16e5933c3f8e91e/pymscl-68.3.0-cp311-abi3-win_amd64.whl", hash = "sha256:54395b4a530843d0f4d7a50b1cb51f5f5a6849e773778e2cbec9156094f03904", size = 4460811, upload-time = "2026-07-30T18:45:55.64Z" },
-]
-
-[[package]]
 name = "pyparsing"
 version = "3.3.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1510,6 +1501,34 @@ wheels = [
 ]
 
 [[package]]
+name = "vibcore"
+version = "0.1.0"
+source = { editable = "../../vibflow/packages/vibcore" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[package.optional-dependencies]
+parquet = [
+    { name = "polars" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "matplotlib", marker = "extra == 'plots'", specifier = ">=3.7" },
+    { name = "nptdms", marker = "extra == 'tdms'", specifier = ">=1.9" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "polars", marker = "extra == 'parquet'", specifier = ">=0.20" },
+    { name = "scipy", specifier = ">=1.11" },
+    { name = "tzdata", marker = "extra == 'tdms'" },
+    { name = "vibcore", extras = ["tdms", "parquet", "plots"], marker = "extra == 'all'", editable = "../../vibflow/packages/vibcore" },
+]
+provides-extras = ["tdms", "parquet", "plots", "all"]
+
+[[package]]
 name = "viblog"
 version = "0.1.0"
 source = { editable = "../../hbk_viblog-main/hbk_viblog-main" }
@@ -1521,12 +1540,12 @@ dependencies = [
     { name = "plotly" },
     { name = "polars" },
     { name = "pyarrow" },
-    { name = "pymscl" },
     { name = "python-docx" },
     { name = "pyyaml" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "uvicorn" },
+    { name = "vibcore", extra = ["parquet"] },
 ]
 
 [package.metadata]
@@ -1537,15 +1556,18 @@ requires-dist = [
     { name = "plotly", specifier = ">=6.9.0" },
     { name = "polars", specifier = ">=1.0" },
     { name = "pyarrow", specifier = ">=17.0" },
-    { name = "pymscl", specifier = ">=68.3.0" },
+    { name = "pymscl", marker = "extra == 'mscl'", specifier = ">=68.3.0" },
     { name = "python-docx", specifier = ">=1.2.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "scipy", specifier = ">=1.14" },
     { name = "uvicorn", specifier = ">=0.52.1" },
+    { name = "vibcore", extras = ["parquet"], editable = "../../vibflow/packages/vibcore" },
 ]
+provides-extras = ["mscl"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pytest", specifier = ">=8.0" },
 ]
+mscl = [{ name = "pymscl", specifier = ">=68.3.0" }]
