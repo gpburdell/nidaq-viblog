@@ -34,6 +34,7 @@ SHARED_COMMANDS = {
     "ctl": "talk to a running session (runtime control API)",
     "review": "build an interactive HTML review of a session",
     "report": "generate matplotlib/DOCX report + CSV tables",
+    "heeldrop": "write the report of a session's heel-drop test again",
     "summary": "report from the 1 s summary: DG11 time history + VC percentile "
                "spectra (DOCX/PNG/CSV)",
 }
