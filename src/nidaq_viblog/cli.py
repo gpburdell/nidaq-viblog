@@ -35,6 +35,7 @@ SHARED_COMMANDS = {
     "review": "build an interactive HTML review of a session",
     "report": "generate matplotlib/DOCX report + CSV tables",
     "heeldrop": "write the report of a session's heel-drop test again",
+    "samples": "list the samples of a session, or of every session",
     "summary": "report from the 1 s summary: DG11 time history + VC percentile "
                "spectra (DOCX/PNG/CSV)",
 }
