@@ -260,6 +260,32 @@ class NidaqmxBackend:
 # --------------------------------------------------------------------------- #
 # Simulation (no hardware, no nidaqmx)
 # --------------------------------------------------------------------------- #
+def _spec_signal(spec, ch: int, t: np.ndarray) -> np.ndarray:
+    """The signal of one channel of a simulated node (viblog's SimNodeSpec) at
+    the times *t*, without its noise: what viblog's SimSource gives sample by
+    sample (tones, bursts, offset, a floor that rings when hit), for a block."""
+    v = np.zeros(t.size, dtype=np.float64)
+    for f, amp in spec.tones:
+        v += amp * np.sin(2 * np.pi * f * t + ch)
+    for t0, t1, f, amp in spec.bursts:
+        on = (t >= t0) & (t < t1)
+        v[on] += amp * np.sin(2 * np.pi * f * t[on])
+    if ch < len(spec.offset_g):
+        v += spec.offset_g[ch]
+    if spec.modes:
+        hits = [np.full(t.size, float(h)) for h in spec.impact_times]
+        if spec.impact_every_s > 0:               # the last of the regular hits
+            every = spec.impact_every_s
+            hits.append(np.where(t >= every, np.floor(t / every) * every, np.inf))
+        for hit in hits:
+            dt = t - hit
+            on = (dt >= 0.0) & (dt < 30.0)
+            for f, a, z in spec.modes:
+                w = 2 * np.pi * f
+                v[on] += a * np.exp(-z * w * dt[on]) * np.sin(w * np.sqrt(1 - z * z) * dt[on])
+    return v
+
+
 class SimBackend:
     """Signal generator with the same buffer contract as the real backend.
 
@@ -273,9 +299,14 @@ class SimBackend:
                  tones: list[tuple[float, float]] | None = None,
                  noise_g: float = 2e-4, capacity_samples: int | None = None,
                  bias_v: list[float] | None = None,
-                 time_fn: Callable[[], float] = time.monotonic, seed: int = 0) -> None:
+                 time_fn: Callable[[], float] = time.monotonic, seed: int = 0,
+                 sims: list | None = None) -> None:
         self.plan = plan
         self.rate_hz = rate_hz
+        # per plan channel: (a viblog SimNodeSpec, the channel's place in its
+        # module) or None. Such a channel gets that spec's signal in place of
+        # the tones here: its tones, bursts, offset and a floor that rings.
+        self.sims = sims if sims is not None else [None] * plan.n
         self.tones = tones if tones is not None else [(12.5, 1e-3), (50.0, 5e-4)]
         self.noise_g = noise_g
         self.capacity = capacity_samples or max(int(8 * rate_hz), int(rate_hz))
@@ -328,10 +359,17 @@ class SimBackend:
         idx = np.arange(self._consumed, self._consumed + n)
         t = idx / self.rate_hz
         for ch in range(self.plan.n):
-            sig = np.zeros(n, dtype=np.float64)
-            for f, amp in self.tones:
-                sig += amp * np.sin(2 * np.pi * f * t + ch)
-            sig += self._rng.normal(0.0, self.noise_g, n)
+            sim = self.sims[ch] if ch < len(self.sims) else None
+            if sim is None:
+                sig = np.zeros(n, dtype=np.float64)
+                for f, amp in self.tones:
+                    sig += amp * np.sin(2 * np.pi * f * t + ch)
+                sig += self._rng.normal(0.0, self.noise_g, n)
+            else:
+                sig = _spec_signal(sim[0], sim[1], t) + self._rng.normal(0.0, sim[0].noise_g, n)
+            rng = self.plan.range_g[ch]
+            if np.isfinite(rng):                  # the input saturates at the sensor's range
+                np.clip(sig, -rng, rng, out=sig)
             out[ch, :n] = sig
         self._consumed += n
 

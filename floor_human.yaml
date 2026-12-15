@@ -1,0 +1,104 @@
+# Three accelerometers on one NI-9234, vertical (z) only: heel-drop test, then
+# occupant comfort (human annoyance) measurements against AISC Design Guide 11.
+# The wired twin of viblog's 3-ch_human.yaml.
+#
+#   uv run nidaq-viblog run --config floor_human.yaml      (window 1)
+#   uv run nidaq-viblog serve                              (window 2; page: http://127.0.0.1:8080)
+#
+# To rehearse without the hardware (a floor of 6.4, 9.1 and 14.7 Hz, hit every 20 s):
+#   uv run nidaq-viblog run --config floor_human.yaml --sim-nidaq
+#
+# Before the first run: put each sensor's serial number and its sensitivity
+# from the calibration sheet in the table below (docs/QUICKSTART_FLOOR.md, step 1).
+
+# One name per floor or project. Sensor positions and the floor frequencies
+# found by the heel-drop test are kept under this name
+# (sessions/site_<site>.json) and shown again in the next run with the same
+# name: change it when you move to another floor.
+site: floor_human
+# time_zone: America/Denver       # the site's time zone, when this computer's clock is set
+                                  # to another: reports and the live page then show site time
+mode: record                      # raw acceleration in g is written for the whole run
+project:
+  type: human                     # live page: heel-drop test, samples, ESPA against the limit
+  occupancy: offices/residences/churches/schools   # DG11 Table 4-1 row: 0.5 % g
+  # other rows: shopping malls (1.5 % g), indoor footbridges (1.5 % g),
+  # outdoor footbridges (5 % g)
+
+output_dir: sessions
+source: nidaq
+
+nidaq:
+  chassis: cDAQ1
+  rate_hz: 2048                   # native NI-9234 rate (51200/25)
+  bias_check: false               # not possible on the NI-9234 (no DC coupling with IEPE)
+  settle_s: 20                    # discard the IEPE start-up transient. Wait for the live
+                                  # page to show data before the first heel drop.
+  modules:
+    - device: cDAQ1Mod1           # NI-9234 name from NI MAX
+      channels:
+        # The names used on the live page and in the reports are the groups
+        # (A, B, C). Where each one sits on the floor is set on the page
+        # (heel-drop panel, nine-point grid), not here.
+        #
+        # A 10 V/g sensor on the +/-5 V input reads at most +/-0.5 g. A heel
+        # drop right beside it can exceed that: the module's card on the live
+        # page then says "clipped", and that drop should be made again from
+        # further away (or with a less sensitive sensor).
+        - physical: ai0
+          sensor: {model: PCB 393B05, sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "z, vertical"
+          axis: z
+          group: A
+        - physical: ai1
+          sensor: {model: PCB 393B05, sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "z, vertical"
+          axis: z
+          group: B
+        - physical: ai2
+          sensor: {model: PCB 393B05, sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          excitation_a: 0.002
+          coupling: ac
+          orientation: "z, vertical"
+          axis: z
+          group: C
+
+raw:
+  segment_seconds: 60
+
+processing:
+  window_s: 1.0
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+  espa:                           # DG11 equivalent sinusoidal peak acceleration, every second
+    enabled: true
+    lowpass_hz: 20
+    tau_s: 1
+
+ring_seconds: 120                 # the heel-drop test takes its 2 s + 10 s records from this
+
+control:
+  port: 47555
+
+poll_ms: 100
+health_interval_s: 5
+
+# Only used without the hardware: module 1 on a floor that rings. With
+# --sim-nidaq the three channels above all get this signal (the same floor
+# under each sensor); with --simulate it is viblog's own simulator.
+simulate:
+  nodes:
+    - address: 1
+      sample_rate_hz: 2048
+      channels: [ai0, ai1, ai2]
+      tones: [[12.5, 0.0005]]
+      modes: [[6.4, 0.030, 0.030], [9.1, 0.020, 0.020], [14.7, 0.020, 0.015]]
+      impact_every_s: 20

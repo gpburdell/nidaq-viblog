@@ -42,6 +42,42 @@ intended difference.
   summary built from NI sessions (`tests/test_cli_parity.py`; 29 tests green)
 - ✅ `docs/GETTING_STARTED.md` for the wired kit
 
+## Parity with viblog, second round ✅ (2026-12-12; simulated chassis only)
+
+Brought level with hbk_viblog as of 2026-12-12 (session format 2, project
+types, DG11 ESPA every second, heel-drop test, samples, reports by sample,
+site time zone, samples list, two samples side by side). Most of it arrived
+through the dependency; what did not:
+
+- ✅ Config template and presets: `project:`, `time_zone:`, `bands`, `espa`;
+  `floor_human.yaml` (three vertical accelerometers, heel drop then comfort
+  samples). A test fails when the shared sections drift from viblog's template
+- ✅ Rehearsal without hardware: `--simulate` and `--sim-nidaq` both take the
+  whole of `simulate.nodes` (a floor that rings when hit), `--simulate` by
+  viblog's `specs_from_config`, `--sim-nidaq` by the same signal in blocks
+- ✅ Sensor facts: model, serial number, `axis:` and `location:` of each
+  connector reach `session.json`'s `sensors` (viblog completes its table from
+  the module snapshot); a `sensors:` table works as in viblog
+- ✅ Health card of a wired module (was phase 4): no RSSI; buffer overflows,
+  clipped channels, IEPE bias. Clipping is counted in the source
+- ✅ `tests/test_floor_parity.py`: the floor workflow through `NidaqSource` on
+  the simulated chassis (heel-drop test over two modules, samples and marks,
+  reports by sample, comparison, site time)
+- ✅ `docs/QUICKSTART_FLOOR.md`, reports section of `docs/GETTING_STARTED.md`
+- ☐ **On the real chassis:** none of the above has run on hardware. First:
+  the heel-drop test with the sensors on a floor (does a drop beside a
+  10 V/g sensor clip; is 20 s of settling enough before the first drop)
+- ☐ A drop that clipped is still used by the heel-drop test: the card says
+  so, the test does not leave it out
+- Not carried over, wireless only: `battery`, `compare` (against a
+  SensorConnect export), node settings
+
+Changes this needed in viblog (small, all optional for a source):
+`acquisition.sim.specs_from_config`; `sessionfmt` completes the sensor table
+from `snapshot["sensors"]`; `SweepSource.health_notes`; and a fix to
+`compare_samples` (floor frequencies of a heel-drop test made in the same
+session).
+
 ## Phase 1 — Hardware bench spike ☐ (needs cDAQ + NI-9234 + one IEPE sensor)
 
 Mirrors viblog's `spike/` pattern: small scripts, each printing pass criteria,
@@ -98,9 +134,9 @@ pre/post-roll event capture, runtime control. Work here is validation only:
 
 ## Phase 4 — Live UI adaptation ☐
 
-- ☐ Health cards: replace RSSI/battery fields with IEPE bias state, buffer
-  fill %, drift; requires a small upstream hook for source-specific health
-  fields (or a generic `extra` dict on health rows — preferred)
+- ✅ Health cards (2026-12-12): no RSSI on a wired module; buffer overflows,
+  clipped channels and IEPE bias state, through viblog's optional
+  `health_notes` of a source. Not there: buffer fill %, drift
 - ☐ Verify live raw + resetting-interval spectra in-browser against hardware
 
 ## Phase 5 — Profiles + reports ✅ inherited (viblog phase 6; sim-verified, wired-specific report fields ☐)

@@ -9,14 +9,18 @@ Commands:
     nidaq-viblog review [session]                      interactive HTML review
     nidaq-viblog report [session]                      matplotlib/DOCX appendix + CSV tables
     nidaq-viblog summary [session]                     1 s DG11 time history + VC percentiles
+    nidaq-viblog samples [session]                     the samples and heel-drop tests taken
+    nidaq-viblog heeldrop [session]                    a heel-drop test's report, written again
     nidaq-viblog init-config bench.yaml                write a commented config template
     nidaq-viblog devices                               enumerate NI-DAQmx devices
 
 Only ``run`` (the acquisition source), ``init-config`` (the wired sensor table)
-and ``devices`` are NI-specific. ``serve``, ``ctl``, ``review``, ``report`` and
-``summary`` work on the session directory and are viblog's own commands, passed
-through unchanged — so the UI, reports and runtime control are identical to the
-wireless kit's.
+and ``devices`` are NI-specific. ``serve``, ``ctl``, ``review``, ``report``,
+``summary``, ``samples`` and ``heeldrop`` work on the session directory and are
+viblog's own commands, passed through unchanged — so the UI, reports and
+runtime control are identical to the wireless kit's. Two samples of a session
+side by side (a floor before and after a change) is viblog's module, run as
+``python -m viblog.compare_samples <session> s003 s004``.
 """
 
 from __future__ import annotations
@@ -61,11 +65,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     simulate = bool(args.simulate or args.sim_nidaq)
     if args.simulate:
         # Dependency-wiring proof: viblog's own SimSource driven through this CLI.
-        from viblog.acquisition.sim import SimNodeSpec, SimSource
-        specs = [SimNodeSpec(address=n.address, sample_rate_hz=n.sample_rate_hz,
-                             n_channels=n.n_channels, tones=n.tones or [(12.5, 0.001)],
-                             gaps=n.gaps, bursts=n.bursts)
-                 for n in session_cfg.sim_nodes]
+        from viblog.acquisition.sim import SimNodeSpec, SimSource, specs_from_config
+        specs = specs_from_config(session_cfg.sim_nodes)     # as `viblog run --simulate`
         if not specs:
             specs = [SimNodeSpec(address=nidaq_cfg.modules[0].index,
                                  sample_rate_hz=nidaq_cfg.rate_hz,
@@ -74,7 +75,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     elif args.sim_nidaq:
         # Exercise THIS project's NidaqSource end-to-end without a chassis.
         from nidaq_viblog.nidaq_source import NidaqSource
-        source = NidaqSource.with_sim(nidaq_cfg)
+        source = NidaqSource.with_sim(nidaq_cfg, sim_nodes=session_cfg.sim_nodes)
     else:
         from nidaq_viblog.nidaq_source import NidaqSource
         source = NidaqSource.with_nidaqmx(nidaq_cfg)

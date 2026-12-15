@@ -38,6 +38,10 @@ BIAS_LOW_V = 7.0
 BIAS_HIGH_V = 15.0
 
 
+#: a sample at this share of the sensor's full scale counts as clipped
+CLIP_FRACTION = 0.98
+
+
 def classify_bias(v: float) -> str:
     """Map an IEPE bias voltage to a health state."""
     if v != v:  # NaN → IEPE not enabled on this channel
@@ -93,6 +97,8 @@ class NidaqSource:
         self._pending_diags: list[DiagRecord] = []
         self._overflow_events = 0
         self._settle_samples = 0       # samples discarded after start (IEPE/AC settling)
+        self._clipped: dict[int, int] = {}   # plan channel -> samples at the sensor's range
+        self._bias: dict[int, dict] = {}     # module address -> {channel: {volts, state}}
 
         # Per-module views into the flat channel plan (same task order).
         self._modules: list[_ModuleView] = []
@@ -114,9 +120,21 @@ class NidaqSource:
         return cls(config, backend)
 
     @classmethod
-    def with_sim(cls, config: NidaqConfig, **backend_kwargs) -> "NidaqSource":
-        """Build a source backed by the numpy simulator (no hardware/driver)."""
+    def with_sim(cls, config: NidaqConfig, sim_nodes=None, **backend_kwargs) -> "NidaqSource":
+        """Build a source backed by the numpy simulator (no hardware/driver).
+
+        *sim_nodes* are the `simulate.nodes` of the session config: the module
+        whose index is a node's address gets that node's signal (tones, bursts,
+        a floor that rings when hit), so that a heel-drop test can be rehearsed
+        through this source. Modules without one get the backend's two tones.
+        """
         from nidaq_viblog.backends import SimBackend
+        if sim_nodes:
+            from viblog.acquisition.sim import specs_from_config
+            by_addr = {s.address: s for s in specs_from_config(sim_nodes)}
+            backend_kwargs["sims"] = [
+                (by_addr[m.index], k) if m.index in by_addr else None
+                for m in config.modules for k in range(len(m.channels))]
         backend = SimBackend(channel_plan(config), config.rate_hz, **backend_kwargs)
         return cls(config, backend)
 
@@ -171,11 +189,14 @@ class NidaqSource:
                         "iepe": c.iepe, "coupling": c.coupling,
                         "excitation_a": c.excitation_a,
                         **({"group": c.group} if c.group else {}),
+                        **({"axis": c.axis} if c.axis else {}),
+                        **({"location": c.location} if c.location else {}),
                     }
                     for c in _module_channels(self.config, mv.device)
                 },
                 "iepe_bias": bias_doc,
             }
+            self._bias[mv.address] = bias_doc
             nodes.append(NodeInfo(
                 address=mv.address, sample_rate_hz=self._fs,
                 n_channels=mv.stop - mv.start, channel_names=mv.channel_names,
@@ -231,6 +252,8 @@ class NidaqSource:
             first_index += skip
             avail -= skip
 
+        self._count_clipped(avail)
+
         if not self._t0_set:
             # Refine the anchor: the newest sample (index total-1) was acquired
             # ~now, so t0 = now - (total-1)/fs. Keeps absolute stamps within a
@@ -261,6 +284,42 @@ class NidaqSource:
             return int(self.backend.avail())
         except Exception:  # noqa: BLE001
             return 0
+
+    def _count_clipped(self, n: int) -> None:
+        """Count the samples at a sensor's full scale (input span / sensitivity:
+        +/-0.5 g for a 10 V/g sensor on the NI-9234). The input saturates there,
+        so what was measured is not what happened; said once in the log, and
+        kept on the module's health card."""
+        for c, rng in enumerate(self.plan.range_g):
+            if not np.isfinite(rng) or rng <= 0:
+                continue
+            hit = int(np.count_nonzero(np.abs(self._buf[c, :n]) >= CLIP_FRACTION * rng))
+            if hit:
+                if c not in self._clipped:
+                    log.warning("%s reached its +/-%.3g g range: the signal is CLIPPED "
+                                "(sensor too sensitive for this motion)",
+                                self.plan.physical[c], rng)
+                self._clipped[c] = self._clipped.get(c, 0) + hit
+
+    def health_notes(self) -> dict[int, dict]:
+        """What the live page shows on each module's card in place of a radio's
+        signal strength (viblog's SweepSource, optional part): buffer overflows,
+        channels that reached their range, an IEPE bias that is not healthy."""
+        out: dict[int, dict] = {}
+        for mv in self._modules:
+            notes = [{"text": f"buffer overflows {self._overflow_events}",
+                      "bad": self._overflow_events > 0}]
+            for c in range(mv.start, mv.stop):
+                if self._clipped.get(c):
+                    notes.append({
+                        "text": f"{mv.channel_names[c - mv.start]} clipped: reached its "
+                                f"\u00b1{self.plan.range_g[c]:.3g} g range "
+                                f"({self._clipped[c]} samples)", "bad": True})
+            for name, d in (self._bias.get(mv.address) or {}).items():
+                if d["state"] not in ("healthy", "n/a"):
+                    notes.append({"text": f"IEPE bias {name}: {d['state']}", "bad": True})
+            out[mv.address] = {"wired": True, "notes": notes}
+        return out
 
     def stop(self) -> None:
         self.backend.close()

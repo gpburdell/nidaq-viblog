@@ -1,5 +1,8 @@
 # Getting started — start the monitor
 
+For a floor's comfort (heel-drop test, then named samples), start from
+`docs/QUICKSTART_FLOOR.md` instead; the Reports section below applies to both.
+
 Run all commands from the repo folder (`C:\Temp\nidaq-viblog-main\nidaq-viblog-main`)
 in PowerShell. First time on a machine: `uv sync` (needs the viblog checkout at
 the path in `pyproject.toml`), and install the NI-DAQmx runtime if
@@ -53,6 +56,11 @@ nidaq:
   and one sensor at a time. With one sensor, leave `group:` out and the view is
   unchanged. Note the cDAQ-9171 holds a single module (4 channels); more than
   four channels needs a multi-slot chassis such as a cDAQ-9174/9178.
+- **Which sensor is which.** `group:` is the sensor's name (A, B, C) on the live
+  page, in the heel-drop test and in the reports; `sensor.sn` its serial number
+  there. `axis: x | y | z` says what a channel measures where the orientation
+  note does not, and `location:` where the sensor is. All of it is written to
+  `session.json` (`sensors`).
 - **More than one module:** repeat the `- device:` block. Each module appears as
   one "node" (address 1, 2, … in order) in the UI and reports.
 
@@ -128,9 +136,49 @@ it in its own window, as above, avoids this.
 uv run nidaq-viblog summary      # DG11 time history + VC percentiles (latest session)
 uv run nidaq-viblog report       # full appendix: raw envelope, spectra, tables
 uv run nidaq-viblog review       # interactive HTML
+uv run nidaq-viblog samples      # the samples and heel-drop tests of every session
+uv run nidaq-viblog heeldrop     # a heel-drop test's report, written again
 ```
-Output goes into the session folder under `sessions\`. All three take
-`--units metric` and `--tz`.
+Output goes into the session folder under `sessions\`. `summary`, `report` and
+`review` take `--units metric` and `--tz`. These are viblog's commands; its
+`docs/GETTING_STARTED.md` (section 6) describes them in full. In short:
+
+**Sessions and samples.** A session is one run of `nidaq-viblog run`: one
+folder under `sessions\`. Everything recorded between Start sample and Stop on
+the live page is a sample of it (`s001`, `s002`, ...), with the location, test
+name and note typed there. Samples are not separate files: the raw data is in
+`raw\node_<module>\seg_*.parquet`, and every program takes a sample by its
+number. `uv run nidaq-viblog samples` lists them with their start and finish.
+
+**Clock times.** Data is stored in UTC. Reports, the samples list and the live
+page show the site's time if the config names its zone, else this computer's:
+
+```
+time_zone: America/Denver
+```
+
+For a session recorded without it, give `--tz America/Denver` to each command.
+
+**Reports by sample.** `summary` lists the samples and gives the ESPA of each
+by itself (max and when, L1, L10, L50) with a time history a sample, the
+largest second circled and timed. `report` gives the one-third octave band
+spectra of each sample by itself, made from its raw data with band filters,
+ahead of those of the whole session. Read a test from its own figures: a
+session holds tests of different kinds.
+
+**Two samples side by side** (before and after a change to the floor):
+
+```
+uv run python -m viblog.compare_samples sessions\<session> s003 s004 --labels off on --bpm 108
+```
+
+It writes `<session>\compare_s003_s004\`: a Word document with the ESPA levels,
+the RMS at the harmonics of the walking pace and at the floor's frequencies
+(from the session's heel-drop test), the vibration dose values, and both time
+histories.
+
+**vibflow** reads the sessions of this kit as it reads viblog's: `heel_drop`,
+`logger_human`, `logger_two_tests` and `logger_check` (see the vibflow README).
 
 ## Troubleshooting
 
@@ -138,6 +186,7 @@ Output goes into the session folder under `sessions\`. All three take
 |---|---|
 | `could not import nidaqmx` / driver error | NI-DAQmx runtime missing: `python -m nidaqmx installdriver`, then reboot. |
 | `rate_hz=… is not a native NI-9234 rate` | Pick a rate of 51200/n (e.g. 2560, 12800, 25600). |
+| `aiN clipped: reached its ±… g range` in red on the module card, `CLIPPED` in the run window | The motion exceeded what the sensor can read on the ±5 V input (±0.5 g for a 10 V/g sensor). What was recorded there is cut off. Use a less sensitive sensor, or move away from the source. |
 | One channel flat (rms ≈ 0) or stuck near its range | Cable or sensor fault on that channel. Check the BNC, then the sensor. (The NI-9234 cannot run an IEPE bias check, so there is no automatic open/short warning.) |
 | `DAQmx_AI_Min` / `-200077` at start | A channel's sensitivity in the YAML gives a range the ±5 V input can't represent; check the mV/g value. |
 | `DAQmx buffer OVERFLOW` and `gaps=` rising | The host fell behind and samples were lost (recorded as a gap). Close other heavy programs; lower `rate_hz` if it persists. |

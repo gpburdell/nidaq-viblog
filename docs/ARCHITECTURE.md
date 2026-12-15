@@ -104,7 +104,10 @@ nidaq:
 
 ## 5. What stays literally identical for the operator
 
-`viblog serve` UI (health cards show IEPE/bias state instead of RSSI/battery),
+`viblog serve` UI (health cards show buffer overflows, clipping and IEPE bias
+state instead of RSSI/battery: `NidaqSource.health_notes`, the optional part of
+viblog's `SweepSource`), the heel-drop test, samples and marks, reports by
+sample, site time zone (viblog 2026-12),
 `viblog ctl`, `viblog review`, session directory layout, metrics/trigger
 semantics, resetting-interval statistics, profiles/reports (viblog phase 6,
 shared). Training cost for switching between wireless and wired kits ≈ zero.

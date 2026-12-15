@@ -6,12 +6,15 @@ nidaqmx-python, for:
 
 - **Sensitive equipment evaluation** — AISC Design Guide 11 Chapter 6, generic VC
   curves and manufacturer criteria (velocity modality)
-- **Traditional footfall evaluation** — DG11 Chapters 3/4 (acceleration modality)
+- **Occupant comfort (human annoyance)** — DG11 Chapters 3/4: a heel-drop test
+  for the floor's frequencies, named samples, the DG11 ESPA against the Table
+  4-1 limit, reports by sample and two samples side by side
 
 This is the wired sibling of **viblog** (`C:\Temp\hbk_viblog-main\hbk_viblog-main`,
 github.com/gpburdell/hbk_viblog). It has the same features and the same UI: record
-and monitor modes, live web UI, runtime control, interactive review, DOCX report
-and 1 s DG11/VC summary, evaluation profiles. **The only difference is how the
+and monitor modes, project types, live web UI with the heel-drop test and
+samples, runtime control, interactive review, DOCX reports by sample, the 1 s
+DG11/VC summary, site time zone. **The only difference is how the
 accelerometers are configured.** viblog reads G-Link node config back from
 EEPROM (set in SensorConnect). Here the `nidaq:` table in the session YAML *is*
 the sensor configuration: physical channel, sensitivity, IEPE, coupling and
@@ -38,7 +41,8 @@ orientation.
 
 | Path | Contents |
 |---|---|
-| `docs/GETTING_STARTED.md` | **Start here:** start the monitor on the chassis (sensor table, trigger, viewer) |
+| `docs/GETTING_STARTED.md` | **Start here:** start the monitor on the chassis (sensor table, trigger, viewer), and the reports |
+| `docs/QUICKSTART_FLOOR.md` | A floor's comfort: heel-drop test, samples, reports (`floor_human.yaml`) |
 | `docs/ARCHITECTURE.md` | Reuse strategy, wireless→wired concept mapping, NidaqSource design |
 | `docs/WORKPLAN.md` | Phased work plan and status |
 | `docs/HARDWARE_NOTES.md` | NI-9234 / nidaqmx essentials (flagged where bench verification is required) |
@@ -50,7 +54,7 @@ orientation.
 
 ```
 uv sync
-uv run pytest                                # 32 tests, no hardware needed
+uv run pytest                                # no hardware needed (about 1.5 minutes)
 
 uv run nidaq-viblog init-config session.yaml # write a commented config template
 uv run nidaq-viblog devices                  # enumerate NI-DAQmx devices
@@ -62,27 +66,35 @@ uv run nidaq-viblog review                   # interactive HTML review of the la
 uv run nidaq-viblog review sessions/<dir>    # ...or any earlier session
 uv run nidaq-viblog report                   # matplotlib/DOCX appendix + CSV tables
 uv run nidaq-viblog summary                  # 1 s DG11 time history + VC percentiles (DOCX/PNG/CSV)
+uv run nidaq-viblog samples                  # the samples and heel-drop tests of every session
+uv run nidaq-viblog heeldrop                 # a heel-drop test's report, written again
+uv run python -m viblog.compare_samples sessions/<dir> s003 s004   # two samples side by side
 ```
 
 `--sim-nidaq` runs this project's NI source on a simulated chassis; `--simulate`
-uses viblog's generic simulator instead (pipeline wiring proof).
+uses viblog's generic simulator instead (pipeline wiring proof). Both take
+their signal from `simulate.nodes` of the config, including a floor that rings
+when hit, so the heel-drop test can be rehearsed (`floor_human.yaml`).
 
-Review, report and summary all take `--tz` and `--units`. Times default to the
-**recording host's** wall clock and shift with `--tz America/Chicago`, `--tz utc`,
+Review, report and summary all take `--tz` and `--units`. Times are the
+**site's** where the config names its zone (`time_zone: America/Denver`), else
+the recording host's wall clock, and shift with `--tz America/Chicago`, `--tz utc`,
 `--tz local` or a fixed offset such as `--tz -05:00`. Spectra default to **mips**
 (µin/s RMS, with acceleration in in/s²); `--units metric` puts every plotted and
 tabulated quantity in SI (µm/s, m/s²). The web UI takes the same choices as query
 parameters: `/api/sessions/<name>/review?tz=America/Chicago&units=metric`.
 
-Evaluation profiles (`profile:` in the config): `ch34-footfall` — DG11 Ch. 3/4,
-peak-acceleration %g vs Table 4-1 limits (live panel, review panel, report
-figure) alongside the spectra; `ch6-sensitive-equipment` — DG11 Ch. 6, velocity
-modality with VC curves and optional predicted-V₃ overlay (Eq. 6-3 via
-`ch6_prediction:`).
+Project types (`project.type:` in the config; they choose the panels of the
+live page and the limits): `human` — occupant comfort on demand: heel-drop
+test, samples, the DG11 ESPA of every second against the Table 4-1 limit
+(`floor_human.yaml`); `equipment` — DG11 Ch. 6, velocity with VC curves and
+optional predicted-V₃ overlay (Eq. 6-3 via `ch6_prediction:`); `monitor-human`
+— long-term monitoring for comfort; `basic` — raw samples, FFT and PSD. The
+older `profile: ch34-footfall | ch6-sensitive-equipment` still works.
 
-Modes: `record` (`bench.yaml`, full raw capture) and `monitor` (`monitor.yaml`,
-windowed metrics + triggered raw capture around peak-acceleration exceedances —
-long-term logging).
+Modes: `record` (`bench.yaml`, `floor_human.yaml`: full raw capture) and
+`monitor` (`monitor.yaml`, windowed metrics + triggered raw capture around
+peak-acceleration exceedances — long-term logging).
 
 ## How it is built
 
@@ -99,11 +111,17 @@ src/nidaq_viblog/
   config.py        wired YAML → (viblog SessionConfig, NidaqConfig) + validation
   backends.py      ReaderBackend: NidaqmxBackend (real, lazy nidaqmx) + SimBackend
   nidaq_source.py  NidaqSource — viblog SweepSource over one DAQmx task
-  cli.py           run / init-config / devices; serve, ctl, review, report and
-                   summary are passed through to viblog unchanged
+  cli.py           run / init-config / devices; serve, ctl, review, report,
+                   summary, samples and heeldrop are passed through to viblog
+                   unchanged
 ```
 
-Updates to viblog (UI, DSP, reports) arrive here with no code change. If the
+Updates to viblog (UI, DSP, reports) arrive here with no code change. Three
+things are kept level by tests rather than by hand: the commands passed
+through (`tests/test_cli_parity.py`), the shared sections of the config
+template (`tests/test_wired_extras.py`), and the floor workflow run through
+this project's source (`tests/test_floor_parity.py`: sensor table, heel-drop
+test, samples, reports by sample, two samples side by side, site time). If the
 viblog checkout moves, update `[tool.uv.sources]` in `pyproject.toml` (or switch
 to the git source noted there) and re-run `uv sync`.
 
@@ -117,8 +135,15 @@ Design notes worth knowing:
   raw Parquet, trigger thresholds and metrics mean exactly what they do in viblog.
   A 10 V/g sensor on the ±5 V input clips at ±0.5 g; the config warns when the
   trigger threshold approaches a sensor's range.
-- **Live UI health card.** The node card is viblog's; on a wired module its RSSI
-  field reads 0 dBm (there is no radio).
+- **Sensor table.** What the `nidaq:` table says of each connector (model, serial
+  number, axis, location, group) is written to the module's snapshot, and viblog
+  completes `session.json`'s `sensors` from it: the heel-drop test, the reports
+  and vibflow name sensors and show serial numbers from there.
+- **Live UI health card.** The card is viblog's; a source says what it shows
+  (`NidaqSource.health_notes`). A wired module shows no radio signal strength
+  but its buffer overflows, any channel that reached its sensor's range
+  ("clipped", in red: the input saturates there) and an IEPE bias that is not
+  healthy.
 - **Bench-verified (2026-11-09, cDAQ-9171 + NI-9234, triaxial IEPE at 2048 S/s):**
   zero gaps, exactly 2048 S/s with uniform spacing, review and summary built from
   the real session. See `docs/HARDWARE_NOTES.md` § Bench findings.

@@ -38,13 +38,26 @@ NI9234_INPUT_VPK = 5.0
 TEMPLATE = """\
 # nidaq-viblog session configuration (wired NI DAQ / NI-9234)
 site: bench                       # short site/job label; used in the session dir name
+# time_zone: America/Denver       # the site's time zone, when this computer's clock is set
+                                  # to another: reports and the live page then show site time
 mode: record                      # record = full raw capture | monitor = metrics + triggered raw
-profile: ch34-footfall            # evaluation profile:
-                                  #   ch34-footfall           DG11 Ch.3/4 traditional footfall
-                                  #                           (acceleration; peak-accel %g vs Table 4-1 limits)
-                                  #   ch6-sensitive-equipment DG11 Ch.6 (velocity; VC curves;
-                                  #                           defaults modalities to [accel, vel])
-                                  #   (empty)                 no evaluation overlay defaults
+project:
+  type: human                     # what kind of job this is:
+                                  #   basic          raw samples on demand; FFT / PSD
+                                  #   human          occupant comfort on demand: RMS, DG11 ESPA
+                                  #                  against the Table 4-1 limit, VC centiles
+                                  #   equipment      sensitive equipment on demand: velocity,
+                                  #                  VC curves, narrowband, rolling RMS
+                                  #   monitor-human  long-term monitoring for occupant comfort:
+                                  #                  1 s log, triggered waveforms (sets mode:
+                                  #                  monitor; trigger rolls default to 2 s / 8 s)
+  # occupancy: offices/residences/churches/schools   # DG11 Table 4-1 row the ESPA is judged by
+  # limit_pct_g: 0.5              # or the limit itself, % g
+  # vc: VC-A                      # equipment: the VC curve the equipment needs
+  # raw_from_start: false         # record mode: write no raw until a sample is started
+                                  # (live page, or `nidaq-viblog ctl set --raw on`); default true
+# The older key `profile: ch34-footfall | ch6-sensitive-equipment` still works
+# in place of `project:` (human / equipment; with mode: monitor, monitor-human).
 output_dir: sessions
 source: nidaq                     # selects the NI DAQ source (this project's default)
 
@@ -69,11 +82,18 @@ nidaq:
           excitation_a: 0.002     # excitation current, A (NI-9234 ~2 mA; (verify))
           coupling: ac            # ac (measurement) | dc
           orientation: "vertical (Z), slab midbay"
+          # axis: z               # x, y or z: the axis this channel measures. Where it is
+                                  # left out it is read from the orientation note.
+          # location: "Level 3, bay C-4 midspan"   # where this sensor is, for the reports
           # group: A              # optional sensor label. Give every channel one when
                                   # more than one sensor is connected (e.g. two
-                                  # triaxials = groups A and B, which may span modules);
-                                  # the live view then shows one sensor at a time.
+                                  # triaxials = groups A and B, which may span modules;
+                                  # three single-axis accelerometers = A, B and C);
+                                  # the live view then shows one sensor at a time, the
+                                  # heel-drop test and the reports name them by it.
                                   # Leave unset for a single sensor.
+# The sensor table of session.json (`sensors`) is made from the channels above:
+# label = group, axis, model and serial number = sensor.model and sensor.sn.
 
 # Optional, for profile ch6-sensitive-equipment: predicted V3 overlay (Eq. 6-3,
 # inputs per DG11 Ch.6 — fn = min(f_b, f_g), W = effective panel weight)
@@ -96,16 +116,23 @@ processing:                       # windowed metrics (peak/RMS/1-3-octave) and t
                                   # (DG11 footfall from accel, VC from vel)
   vel_hp_hz: 1.0                  # high-pass around the velocity integration
   segment_seconds: 300            # metrics Parquet segment length (= crash-loss bound)
+  bands: base 10                  # 1/3-octave bands: base 10 (every FFT line in one band)
+                                  # | nominal (base-2 edges, as sessions before format 2)
+  espa:                           # DG11 ESPA every second (summary_1s: espa_dg11_pct_g):
+    enabled: true                 # hp_hz above, low-pass, running RMS at every sample
+    lowpass_hz: 20                # DG11: 15 to 20 Hz
+    tau_s: 1                      # running RMS time: 1 s (ISO 2631-2) or 2 s (Davis et al.)
 
 trigger:                          # triggered raw capture (evaluated per window)
   enabled: false                  # monitor mode defaults this to true
   threshold_g: 0.01               # window peak acceleration, g (runtime-changeable)
   channels: []                    # e.g. [ai0] — empty = any channel (OR logic)
-  pre_roll_s: 10
-  post_roll_s: 30
+  pre_roll_s: 10                  # (2 with project type monitor-human)
+  post_roll_s: 30                 # (8 with project type monitor-human)
   hold_off_s: 5                   # quiet time before an event closes
 
-ring_seconds: 120                 # RAM ring buffer per module (must cover pre_roll)
+ring_seconds: 120                 # RAM ring buffer per module (must cover pre_roll; the
+                                  # heel-drop test takes its records from it)
 
 control:
   port: 47555                     # localhost control API for `nidaq-viblog ctl` and the web UI.
@@ -115,17 +142,21 @@ control:
 poll_ms: 100                      # drain-loop cadence
 health_interval_s: 5              # health-row / status-line cadence
 
-# --- simulate mode (nidaq-viblog run --simulate ignores nidaq: above) --------
-# Uses viblog's built-in SimSource to prove the pipeline without hardware.
-# (--sim-nidaq instead runs this project's NidaqSource on a simulated chassis.)
+# --- simulate mode -----------------------------------------------------------
+# --simulate   viblog's built-in SimSource (ignores nidaq: above; proves the pipeline)
+# --sim-nidaq  this project's NidaqSource on a simulated chassis: the modules and
+#              channels of nidaq: above, each module given the signal of the node
+#              below whose address is its index (rate and channels are nidaq:'s)
 simulate:
   nodes:
     - address: 1
       sample_rate_hz: 2560
       n_channels: 1
       tones: [[12.5, 0.001], [50.0, 0.0005]]   # [freq_hz, peak_amplitude_g]
-      gaps: []                                  # [[start_s, end_s], ...] dropouts
+      gaps: []                                  # [[start_s, end_s], ...] dropouts (--simulate)
       bursts: []                                # [[start_s, end_s, freq_hz, peak_g], ...] transients
+      # modes: [[6.4, 0.02, 0.03]]              # a floor that rings when hit: [Hz, g, damping ratio]
+      # impact_every_s: 20                      # and is hit this often (a heel drop to try the test on)
 """
 
 
@@ -152,6 +183,8 @@ class ChannelConfig:
     coupling: str = "ac"                # ac | dc
     orientation: str = ""
     group: str = ""                     # sensor label (e.g. "A"); "" = ungrouped
+    axis: str = ""                      # x | y | z; "" = read from the orientation note
+    location: str = ""                  # where the sensor is, for the reports
 
     @property
     def excitation_source(self) -> str:
@@ -206,6 +239,8 @@ class NidaqConfig:
                     coupling=str(ch.get("coupling", "ac")).lower(),
                     orientation=str(ch.get("orientation", "")),
                     group=str(ch.get("group", "") or ""),
+                    axis=str(ch.get("axis", "") or "").strip().lower(),
+                    location=str(ch.get("location", "") or ""),
                 ))
             modules.append(ModuleConfig(
                 device=str(m["device"]),
@@ -260,6 +295,9 @@ class NidaqConfig:
                     raise ValueError(
                         f"{m.device}/{c.physical}: IEPE channel needs a positive "
                         f"sensor.sensitivity_mv_per_g")
+                if c.axis not in ("", "x", "y", "z"):
+                    raise ValueError(
+                        f"{m.device}/{c.physical}: axis must be x, y or z, got {c.axis!r}")
                 if c.coupling not in ("ac", "dc"):
                     raise ValueError(
                         f"{m.device}/{c.physical}: coupling must be 'ac' or 'dc', "
@@ -304,4 +342,7 @@ def load(path: str | Path) -> tuple[SessionConfig, NidaqConfig]:
         NodeConfig(address=m.index, orientation=m.orientation_map(), groups=m.group_map())
         for m in nidaq.modules
     ]
+    # Again, now that the modules are there: a `sensors:` table (node = module
+    # index, channels = ai names) names its channels' groups, as it does in viblog.
+    session.validate()
     return session, nidaq
