@@ -1,0 +1,120 @@
+# Source at work: eight accelerometers on two NI-9234 modules, 5120 S/s.
+# Ambient and operating records (a machine running), named as samples:
+#   ambient | operating: <condition>
+#
+#   uv run nidaq-viblog run --config source_operating.yaml        (window 1)
+#   uv run nidaq-viblog serve                                (window 2; http://127.0.0.1:8080)
+#
+# A template: put each sensor's model, serial number and sensitivity from its
+# calibration sheet in the table, and name the points (position:, distance_ft:)
+# for the job. Keep the job's own copy with the job.
+
+site: source_path                 # the job or place; change it per job
+# time_zone: America/New_York     # the site's zone, if this computer's clock is set to another
+mode: record
+project:
+  type: equipment                 # live page: samples, raw, VC curves, spectrum, RMS
+  vc: VC-A
+  raw_from_start: false           # raw is written only between Start sample and Stop sample
+
+output_dir: sessions
+source: nidaq
+
+nidaq:
+  chassis: cDAQ1                  # both modules in ONE chassis: one task, one sample clock
+  rate_hz: 5120                   # native NI-9234 rate (51200/10): analysis to about 2 kHz
+  bias_check: false
+  settle_s: 20                    # the IEPE start-up transient is discarded
+  modules:
+    - device: cDAQ1Mod1
+      channels:
+        - physical: ai0
+          sensor: {model: "", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: R
+          role: reference         # on the machine itself
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+        - physical: ai1
+          sensor: {model: "", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: x
+          group: R
+          role: reference
+        - physical: ai2
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: N
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+        - physical: ai3
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: x
+          group: N
+    - device: cDAQ1Mod2
+      channels:
+        - physical: ai0
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: y
+          group: N
+        - physical: ai1
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: F
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+        - physical: ai2
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: B
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+        - physical: ai3
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: P
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+
+raw:
+  segment_seconds: 10             # short, so a sample can be read seconds after it is stopped
+
+processing:
+  window_s: 1.0
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+
+ring_seconds: 60
+
+control:
+  port: 47555
+
+poll_ms: 100
+health_interval_s: 5
+
+# Only used without the hardware (--sim-nidaq): two tones on every channel.
+simulate:
+  nodes:
+    - {address: 1, sample_rate_hz: 5120, channels: [ai0, ai1, ai2, ai3], tones: [[63.0, 0.0005], [500.0, 0.002]]}
+    - {address: 2, sample_rate_hz: 5120, channels: [ai0, ai1, ai2, ai3], tones: [[63.0, 0.0003], [500.0, 0.0005]]}

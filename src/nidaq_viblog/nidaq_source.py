@@ -72,6 +72,7 @@ class _ModuleView:
 def channel_plan(config: NidaqConfig) -> ChannelPlan:
     """Flat, task-order channel plan across all modules (backend-agnostic)."""
     physical, sens, iepe, excit, coupling, rng = [], [], [], [], [], []
+    quantity, unit, via, bridge = [], [], [], []
     for m in config.modules:
         for c in m.channels:
             physical.append(f"{m.device}/{c.physical}")
@@ -79,8 +80,13 @@ def channel_plan(config: NidaqConfig) -> ChannelPlan:
             iepe.append(c.iepe)
             excit.append(c.excitation_a)
             coupling.append(c.coupling)
-            rng.append(c.sensor.range_g)
-    return ChannelPlan(physical, sens, iepe, excit, coupling, rng)
+            rng.append(c.range)
+            quantity.append(c.quantity)
+            unit.append(c.unit)
+            via.append(c.via)
+            bridge.append(c.bridge)
+    return ChannelPlan(physical, sens, iepe, excit, coupling, rng,
+                       quantity=quantity, unit=unit, via=via, bridge=bridge)
 
 
 class NidaqSource:
@@ -181,19 +187,8 @@ class NidaqSource:
                 "requested_rate_hz": self.config.rate_hz,
                 "actual_rate_hz": self._fs,
                 "settle_s": self.config.settle_s,
-                "sensors": {
-                    c.physical: {
-                        "model": c.sensor.model, "sn": c.sensor.sn,
-                        "sensitivity_mv_per_g": c.sensor.sensitivity_mv_per_g,
-                        "range_g": round(c.sensor.range_g, 4),
-                        "iepe": c.iepe, "coupling": c.coupling,
-                        "excitation_a": c.excitation_a,
-                        **({"group": c.group} if c.group else {}),
-                        **({"axis": c.axis} if c.axis else {}),
-                        **({"location": c.location} if c.location else {}),
-                    }
-                    for c in _module_channels(self.config, mv.device)
-                },
+                "sensors": {c.physical: c.facts()
+                            for c in _module_channels(self.config, mv.device)},
                 "iepe_bias": bias_doc,
             }
             self._bias[mv.address] = bias_doc
@@ -296,9 +291,9 @@ class NidaqSource:
             hit = int(np.count_nonzero(np.abs(self._buf[c, :n]) >= CLIP_FRACTION * rng))
             if hit:
                 if c not in self._clipped:
-                    log.warning("%s reached its +/-%.3g g range: the signal is CLIPPED "
+                    log.warning("%s reached its +/-%.3g %s range: the signal is CLIPPED "
                                 "(sensor too sensitive for this motion)",
-                                self.plan.physical[c], rng)
+                                self.plan.physical[c], rng, self.plan.unit[c])
                 self._clipped[c] = self._clipped.get(c, 0) + hit
 
     def health_notes(self) -> dict[int, dict]:
@@ -313,7 +308,7 @@ class NidaqSource:
                 if self._clipped.get(c):
                     notes.append({
                         "text": f"{mv.channel_names[c - mv.start]} clipped: reached its "
-                                f"\u00b1{self.plan.range_g[c]:.3g} g range "
+                                f"\u00b1{self.plan.range_g[c]:.3g} {self.plan.unit[c]} range "
                                 f"({self._clipped[c]} samples)", "bad": True})
             for name, d in (self._bias.get(mv.address) or {}).items():
                 if d["state"] not in ("healthy", "n/a"):

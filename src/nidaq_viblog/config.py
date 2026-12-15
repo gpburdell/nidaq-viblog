@@ -34,6 +34,18 @@ log = logging.getLogger(__name__)
 # saturates at (5000 / S) g.
 NI9234_INPUT_VPK = 5.0
 
+#: what a channel can measure, and the units each may be stored in. The first
+#: unit of a quantity is its default.
+QUANTITIES = {
+    "acceleration": ("g",),
+    "force": ("lbf", "N"),
+    "voltage": ("V",),
+}
+#: what a channel is in a test: the excitation (a hammer, a force plate), a
+#: response, or a reference (a sensor on the machine itself)
+ROLES = ("excitation", "response", "reference")
+BRIDGE_CONFIGS = ("full", "half", "quarter")
+
 
 TEMPLATE = """\
 # nidaq-viblog session configuration (wired NI DAQ / NI-9234)
@@ -85,6 +97,11 @@ nidaq:
           # axis: z               # x, y or z: the axis this channel measures. Where it is
                                   # left out it is read from the orientation note.
           # location: "Level 3, bay C-4 midspan"   # where this sensor is, for the reports
+          # position: N           # name of the point it is at (chalk mark, sketch)
+          # distance_ft: 1.0      # how far that point is from ...
+          # distance_from: foot A # ... this reference point
+          # role: reference       # response (default) | reference (a sensor on the machine
+                                  # itself) | excitation (a force channel)
           # group: A              # optional sensor label. Give every channel one when
                                   # more than one sensor is connected (e.g. two
                                   # triaxials = groups A and B, which may span modules;
@@ -92,6 +109,25 @@ nidaq:
                                   # the live view then shows one sensor at a time, the
                                   # heel-drop test and the reports name them by it.
                                   # Leave unset for a single sensor.
+        # A force channel (an instrumented hammer, IEPE): stored in its own unit.
+        # - physical: ai3
+        #   quantity: force       # acceleration (default) | force | voltage
+        #   unit: lbf             # force: lbf or N
+        #   sensor: {model: "", sn: "", sensitivity_mv_per_unit: 0.98}   # mV per lbf
+        #   iepe: true
+        #   group: H              # its own name on the live page; its VC, RMS and band
+        #                         # plots there mean nothing (they assume g)
+    # A bridge module (NI-9237) for a force plate of load cells, in the same task:
+    # - device: cDAQ1Mod3
+    #   model: NI-9237
+    #   channels:
+    #     - physical: ai0
+    #       quantity: force
+    #       unit: lbf
+    #       iepe: false
+    #       bridge: {config: full, excitation_v: 10, nominal_ohm: 350,
+    #                rated_output_mv_per_v: 2.0, capacity: 1000}   # capacity in `unit`
+    #       group: P
 # The sensor table of session.json (`sensors`) is made from the channels above:
 # label = group, axis, model and serial number = sensor.model and sensor.sn.
 
@@ -166,9 +202,12 @@ class SensorSpec:
     sn: str = ""
     sensitivity_mv_per_g: float = 0.0
 
+    # ``sensitivity_mv_per_g`` is mV per unit of the channel: per g for an
+    # accelerometer, per lbf or N for a force sensor. The name is the first use's.
     @property
     def range_g(self) -> float:
-        """Full-scale measurement range (g) for this sensor on a ±5 V input."""
+        """Full-scale range for this sensor on a ±5 V input, in the channel's
+        unit (g for an accelerometer)."""
         if self.sensitivity_mv_per_g <= 0:
             return float("inf")
         return NI9234_INPUT_VPK * 1000.0 / self.sensitivity_mv_per_g
@@ -185,6 +224,56 @@ class ChannelConfig:
     group: str = ""                     # sensor label (e.g. "A"); "" = ungrouped
     axis: str = ""                      # x | y | z; "" = read from the orientation note
     location: str = ""                  # where the sensor is, for the reports
+    quantity: str = "acceleration"      # acceleration | force | voltage
+    unit: str = ""                      # "" = the quantity's default (g, lbf, V)
+    role: str = ""                      # "" = excitation for force, else response
+    position: str = ""                  # name of the point the sensor is at
+    distance_ft: float | None = None    # how far that point is from distance_from
+    distance_from: str = ""
+    via: str = ""                       # "accel": build a force channel as an accel
+                                        # channel (same numbers; bench fallback)
+    bridge: dict | None = None          # NI-9237: config, excitation_v, nominal_ohm,
+                                        # rated_output_mv_per_v, capacity
+
+    def __post_init__(self) -> None:
+        self.quantity = (self.quantity or "acceleration").strip().lower()
+        if not self.unit and self.quantity in QUANTITIES:
+            self.unit = QUANTITIES[self.quantity][0]
+        if not self.role:
+            self.role = "excitation" if self.quantity == "force" else "response"
+
+    @property
+    def range(self) -> float:
+        """Full scale in the channel's unit: the capacity of a bridge sensor,
+        the input span for a voltage, else input span / sensitivity."""
+        if self.bridge:
+            return float(self.bridge.get("capacity") or float("inf"))
+        if self.quantity == "voltage":
+            return NI9234_INPUT_VPK
+        return self.sensor.range_g
+
+    def facts(self) -> dict:
+        """What the session keeps of this channel (the module's snapshot)."""
+        rng = self.range
+        out = {
+            "model": self.sensor.model, "sn": self.sensor.sn,
+            "quantity": self.quantity, "unit": self.unit, "role": self.role,
+            "sensitivity_mv_per_unit": self.sensor.sensitivity_mv_per_g,
+            "range": round(rng, 4) if rng != float("inf") else None,
+            "iepe": self.iepe, "coupling": self.coupling,
+            "excitation_a": self.excitation_a,
+        }
+        if self.quantity == "acceleration":       # the names sessions before this had
+            out["sensitivity_mv_per_g"] = self.sensor.sensitivity_mv_per_g
+            out["range_g"] = out["range"]
+        for key in ("group", "axis", "location", "position", "distance_from", "via"):
+            if getattr(self, key):
+                out[key] = getattr(self, key)
+        if self.distance_ft is not None:
+            out["distance_ft"] = self.distance_ft
+        if self.bridge:
+            out["bridge"] = dict(self.bridge)
+        return out
 
     @property
     def excitation_source(self) -> str:
@@ -196,6 +285,7 @@ class ModuleConfig:
     device: str                         # e.g. "cDAQ1Mod1"
     index: int                          # synthesized int "node address" for the ledger
     channels: list[ChannelConfig] = field(default_factory=list)
+    model: str = "NI-9234"              # NI-9234 (IEPE, voltage) | NI-9237 (bridge)
 
     def physical_channels(self) -> list[str]:
         return [f"{self.device}/{c.physical}" for c in self.channels]
@@ -232,20 +322,33 @@ class NidaqConfig:
                     sensor=SensorSpec(
                         model=str(s.get("model", "")),
                         sn=str(s.get("sn", "")),
-                        sensitivity_mv_per_g=float(s.get("sensitivity_mv_per_g", 0.0)),
+                        sensitivity_mv_per_g=float(
+                            s.get("sensitivity_mv_per_unit",
+                                  s.get("sensitivity_mv_per_g", 0.0)) or 0.0),
                     ),
-                    iepe=bool(ch.get("iepe", True)),
+                    iepe=bool(ch.get("iepe", not ch.get("bridge")
+                                     and str(ch.get("quantity", "")).lower() != "voltage")),
                     excitation_a=float(ch.get("excitation_a", 0.002)),
                     coupling=str(ch.get("coupling", "ac")).lower(),
                     orientation=str(ch.get("orientation", "")),
                     group=str(ch.get("group", "") or ""),
                     axis=str(ch.get("axis", "") or "").strip().lower(),
                     location=str(ch.get("location", "") or ""),
+                    quantity=str(ch.get("quantity", "") or ""),
+                    unit=str(ch.get("unit", "") or ""),
+                    role=str(ch.get("role", "") or "").strip().lower(),
+                    position=str(ch.get("position", "") or ""),
+                    distance_ft=(float(ch["distance_ft"])
+                                 if ch.get("distance_ft") is not None else None),
+                    distance_from=str(ch.get("distance_from", "") or ""),
+                    via=str(ch.get("via", "") or "").strip().lower(),
+                    bridge=(dict(ch["bridge"]) if ch.get("bridge") else None),
                 ))
             modules.append(ModuleConfig(
                 device=str(m["device"]),
                 index=int(m.get("index", i)),
                 channels=channels,
+                model=str(m.get("model", "NI-9234") or "NI-9234"),
             ))
         cfg = cls(
             chassis=str(nd.get("chassis", "cDAQ1")),
@@ -291,10 +394,42 @@ class NidaqConfig:
         for m in self.modules:
             for c in m.channels:
                 s = c.sensor
+                where = f"{m.device}/{c.physical}"
+                if c.quantity not in QUANTITIES:
+                    raise ValueError(f"{where}: quantity must be one of "
+                                     f"{', '.join(QUANTITIES)}, got {c.quantity!r}")
+                if c.unit not in QUANTITIES[c.quantity]:
+                    raise ValueError(f"{where}: unit of a {c.quantity} channel must be "
+                                     f"{' or '.join(QUANTITIES[c.quantity])}, got {c.unit!r}")
+                if c.role not in ROLES:
+                    raise ValueError(f"{where}: role must be one of {', '.join(ROLES)}, "
+                                     f"got {c.role!r}")
+                if c.via not in ("", "accel"):
+                    raise ValueError(f"{where}: via must be 'accel' or left out, got {c.via!r}")
+                if c.bridge:
+                    b = c.bridge
+                    if c.quantity != "force":
+                        raise ValueError(f"{where}: a bridge channel measures force here "
+                                         f"(quantity: force)")
+                    if c.iepe:
+                        raise ValueError(f"{where}: a bridge channel has no IEPE (iepe: false)")
+                    if str(b.get("config", "full")).lower() not in BRIDGE_CONFIGS:
+                        raise ValueError(f"{where}: bridge.config must be one of "
+                                         f"{', '.join(BRIDGE_CONFIGS)}")
+                    for key in ("excitation_v", "nominal_ohm", "rated_output_mv_per_v",
+                                "capacity"):
+                        if not float(b.get(key) or 0) > 0:
+                            raise ValueError(f"{where}: bridge.{key} must be a positive number")
+                    if "9237" not in m.model:
+                        warnings.append(f"{where}: a bridge channel on a module said to be "
+                                        f"{m.model} - bridges need an NI-9237 (model: NI-9237)")
+                elif "9237" in m.model:
+                    raise ValueError(f"{where}: an NI-9237 channel needs a bridge: table")
                 if c.iepe and s.sensitivity_mv_per_g <= 0:
                     raise ValueError(
                         f"{m.device}/{c.physical}: IEPE channel needs a positive "
-                        f"sensor.sensitivity_mv_per_g")
+                        f"sensor.sensitivity_mv_per_g (sensitivity_mv_per_unit for a "
+                        f"force channel)")
                 if c.axis not in ("", "x", "y", "z"):
                     raise ValueError(
                         f"{m.device}/{c.physical}: axis must be x, y or z, got {c.axis!r}")
@@ -303,7 +438,8 @@ class NidaqConfig:
                         f"{m.device}/{c.physical}: coupling must be 'ac' or 'dc', "
                         f"got {c.coupling!r}")
                 # Sensitivity sanity: seismic IEPE accelerometers are ~10..1000 mV/g.
-                if s.sensitivity_mv_per_g and not (1.0 <= s.sensitivity_mv_per_g <= 100_000.0):
+                if (c.quantity == "acceleration" and s.sensitivity_mv_per_g
+                        and not (1.0 <= s.sensitivity_mv_per_g <= 100_000.0)):
                     warnings.append(
                         f"{m.device}/{c.physical}: sensitivity {s.sensitivity_mv_per_g} mV/g "
                         f"looks out of range for an accelerometer — double-check units")
@@ -314,6 +450,8 @@ class NidaqConfig:
             thr = session.trigger.threshold_g
             for m in self.modules:
                 for c in m.channels:
+                    if c.quantity != "acceleration":
+                        continue
                     rng = c.sensor.range_g
                     if thr >= 0.8 * rng:
                         warnings.append(
@@ -321,6 +459,11 @@ class NidaqConfig:
                             f"80% of the sensor's ±{rng:.3g} g range ({c.sensor.sensitivity_mv_per_g} "
                             f"mV/g on ±{NI9234_INPUT_VPK} V) — exceedances may be unreachable "
                             f"or clipped")
+        if any("9237" in m.model for m in self.modules):
+            warnings.append(
+                "an NI-9237 shares the task with the NI-9234s: check on the bench that the "
+                f"task runs at {self.rate_hz:g} S/s, and allow for a fixed delay between "
+                "the two kinds of module (their input filters differ)")
         return warnings
 
 

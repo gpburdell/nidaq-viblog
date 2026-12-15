@@ -11,6 +11,8 @@ Commands:
     nidaq-viblog summary [session]                     1 s DG11 time history + VC percentiles
     nidaq-viblog samples [session]                     the samples and heel-drop tests taken
     nidaq-viblog heeldrop [session]                    a heel-drop test's report, written again
+    nidaq-viblog impacts [session]                     hit check of an impact sample (hammer,
+                                                       force plate): accepted hits, coherence
     nidaq-viblog init-config bench.yaml                write a commented config template
     nidaq-viblog devices                               enumerate NI-DAQmx devices
 
@@ -142,6 +144,9 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in SHARED_COMMANDS:
         return _delegate(argv)
+    if argv and argv[0] == "impacts":
+        from nidaq_viblog.impacts import main as impacts_main
+        return impacts_main(argv[1:])
 
     parser = argparse.ArgumentParser(prog="nidaq-viblog", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -162,6 +167,10 @@ def main(argv: list[str] | None = None) -> int:
     # Listed for --help; actually dispatched by _delegate() above.
     for name, help_text in SHARED_COMMANDS.items():
         sub.add_parser(name, help=f"{help_text} (see: nidaq-viblog {name} --help)")
+
+    sub.add_parser("impacts", help="hit check of an impact sample: accepted hits, "
+                                   "coherent band, enough or repeat "
+                                   "(see: nidaq-viblog impacts --help)")
 
     p_init = sub.add_parser("init-config", help="write a config template")
     p_init.add_argument("path")

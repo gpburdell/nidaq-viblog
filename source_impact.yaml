@@ -1,0 +1,129 @@
+# Impact tests: a near and a far triaxial accelerometer and a hammer, on two
+# NI-9234 modules, 5120 S/s. Each set of hits is a sample named
+#   impact: <tip> @ <point>
+#
+#   uv run nidaq-viblog run --config source_impact.yaml           (window 1)
+#   uv run nidaq-viblog serve                                (window 2; http://127.0.0.1:8080)
+#   uv run nidaq-viblog impacts                            (after each Stop sample)
+#
+# To rehearse without the hardware (a floor that rings, hit every 6 s):
+#   uv run nidaq-viblog run --config source_impact.yaml --sim-nidaq
+#
+# A template: put each sensor's model, serial number and sensitivity from its
+# calibration sheet in the table, and name the points (position:, distance_ft:)
+# for the job. Keep the job's own copy with the job.
+
+site: source_path                 # the job or place; change it per job
+# time_zone: America/New_York     # the site's zone, if this computer's clock is set to another
+mode: record
+project:
+  type: equipment                 # live page: samples, raw, VC curves, spectrum, RMS
+  vc: VC-A
+  raw_from_start: false           # raw is written only between Start sample and Stop sample
+
+output_dir: sessions
+source: nidaq
+
+nidaq:
+  chassis: cDAQ1                  # both modules in ONE chassis: one task, one sample clock
+  rate_hz: 5120                   # native NI-9234 rate (51200/10): analysis to about 2 kHz
+  bias_check: false
+  settle_s: 20                    # the IEPE start-up transient is discarded
+  modules:
+    - device: cDAQ1Mod1
+      channels:
+        - physical: ai0
+          sensor: {model: "", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: x
+          group: N
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+        - physical: ai1
+          sensor: {model: "", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: y
+          group: N
+        - physical: ai2
+          sensor: {model: "", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: N
+        - physical: ai3             # the hammer
+          quantity: force
+          unit: lbf
+          sensor: {model: "", sn: "", sensitivity_mv_per_unit: 0.98}   # mV per lbf: clips at 5,100 lbf
+          iepe: true
+          coupling: ac
+          group: H
+          # via: accel              # if the bench refuses the force channel type
+    - device: cDAQ1Mod2
+      channels:
+        - physical: ai0
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: x
+          group: F
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+        - physical: ai1
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: y
+          group: F
+        - physical: ai2
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: F
+        - physical: ai3
+          sensor: {model: "PCB 393B05", sn: "", sensitivity_mv_per_g: 10000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: W
+          position: ""            # the chalk mark it sits on
+          # distance_ft: 1.0
+          # distance_from: ""
+
+raw:
+  segment_seconds: 10             # short, so a sample can be read seconds after it is stopped
+
+processing:
+  window_s: 1.0
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+
+ring_seconds: 60
+
+control:
+  port: 47555
+
+poll_ms: 100
+health_interval_s: 5
+
+# Only used without the hardware (--sim-nidaq): a floor that rings when hit,
+# less at the far sensor; module 1's force channel is the hammer that hits it.
+simulate:
+  nodes:
+    - address: 1
+      sample_rate_hz: 5120
+      channels: [ai0, ai1, ai2, ai3]
+      tones: [[63.0, 0.0002]]
+      modes: [[31.5, 0.40, 0.05], [120.0, 0.60, 0.04], [410.0, 0.50, 0.03]]
+      impact_every_s: 6
+    - address: 2
+      sample_rate_hz: 5120
+      channels: [ai0, ai1, ai2, ai3]
+      tones: [[63.0, 0.0002]]
+      modes: [[31.5, 0.08, 0.05], [120.0, 0.05, 0.04], [410.0, 0.01, 0.03]]
+      impact_every_s: 6

@@ -50,7 +50,9 @@ class ChannelPlan:
 
     def __init__(self, physical: list[str], sensitivities_mv_per_g: list[float],
                  iepe: list[bool], excitation_a: list[float], coupling: list[str],
-                 range_g: list[float] | None = None) -> None:
+                 range_g: list[float] | None = None, *,
+                 quantity: list[str] | None = None, unit: list[str] | None = None,
+                 via: list[str] | None = None, bridge: list | None = None) -> None:
         self.physical = physical
         self.sensitivities_mv_per_g = sensitivities_mv_per_g
         self.iepe = iepe
@@ -60,6 +62,14 @@ class ChannelPlan:
         # accel channel whose min/max exceed what the +/-5 V input can represent,
         # and the nidaqmx default (+/-5 g) does exactly that for sensors >= 1 V/g.
         self.range_g = range_g if range_g is not None else [float("inf")] * len(physical)
+        # What each channel measures and the unit its samples are in. The
+        # names above (``sensitivities_mv_per_g``, ``range_g``) are per that
+        # unit: per lbf for a hammer in lbf.
+        n = len(physical)
+        self.quantity = quantity if quantity is not None else ["acceleration"] * n
+        self.unit = unit if unit is not None else ["g"] * n
+        self.via = via if via is not None else [""] * n          # "accel": see _add_channel
+        self.bridge = bridge if bridge is not None else [None] * n   # NI-9237 settings
 
     @property
     def n(self) -> int:
@@ -172,24 +182,13 @@ class NidaqmxBackend:
 
     def start(self) -> dict:
         import nidaqmx
-        from nidaqmx.constants import (AccelUnits, AcquisitionType, Coupling,
-                                       ExcitationSource)
+        from nidaqmx.constants import AcquisitionType
         from nidaqmx.stream_readers import AnalogMultiChannelReader
 
         task = nidaqmx.Task()
         try:
-            for i, phys in enumerate(self.plan.physical):
-                excit = (ExcitationSource.INTERNAL if self.plan.iepe[i]
-                         else ExcitationSource.NONE)
-                rng = self.plan.range_g[i]
-                limits = ({"min_val": -rng, "max_val": rng}
-                          if rng != float("inf") else {})
-                ch = task.ai_channels.add_ai_accel_chan(
-                    phys, sensitivity=self.plan.sensitivities_mv_per_g[i],
-                    units=AccelUnits.G, current_excit_source=excit,
-                    current_excit_val=self.plan.excitation_a[i], **limits)
-                ch.ai_coupling = (Coupling.AC if self.plan.coupling[i] == "ac"
-                                  else Coupling.DC)
+            for i in range(self.plan.n):
+                self._add_channel(task, i)
             buf = max(int(self.buffer_seconds * self.rate_hz), int(self.rate_hz))
             task.timing.cfg_samp_clk_timing(
                 self.rate_hz, sample_mode=AcquisitionType.CONTINUOUS,
@@ -204,6 +203,79 @@ class NidaqmxBackend:
             raise
         self._task = task
         return {"actual_rate_hz": self._actual_rate, "identity": identity}
+
+    def _add_channel(self, task, i: int) -> None:
+        """Add plan channel *i* to the task, by what it measures.
+
+        * acceleration: an IEPE accel channel in g (as before).
+        * force with IEPE (an instrumented hammer): a force IEPE channel in the
+          channel's unit. ``via: accel`` builds it as an accel channel with the
+          same mV-per-unit instead: electrically the same input, and the
+          numbers stored are the same. Use it if the force channel type is
+          refused on the bench.
+        * force with a ``bridge`` table (NI-9237, load cells): a two-point
+          linear bridge force channel, 0 to rated output = 0 to capacity.
+        * voltage: the input in volts, IEPE on only if asked for.
+
+        The force IEPE and bridge channel calls are from the nidaqmx
+        documentation and have not been run on hardware (2026-12-15).
+        """
+        from nidaqmx.constants import AccelUnits, Coupling, ExcitationSource
+
+        plan = self.plan
+        phys = plan.physical[i]
+        rng = plan.range_g[i]
+        limits = {"min_val": -rng, "max_val": rng} if rng != float("inf") else {}
+        excit = ExcitationSource.INTERNAL if plan.iepe[i] else ExcitationSource.NONE
+        quantity, unit = plan.quantity[i], plan.unit[i]
+        ac_coupled = True                      # set the coupling the config asks for
+
+        if plan.bridge[i]:
+            from nidaqmx.constants import (BridgeConfiguration, BridgeElectricalUnits,
+                                           BridgePhysicalUnits, ForceUnits)
+            b = plan.bridge[i]
+            pounds = unit == "lbf"
+            task.ai_channels.add_ai_force_bridge_two_point_lin_chan(
+                phys, **limits,
+                units=ForceUnits.POUNDS if pounds else ForceUnits.NEWTONS,
+                bridge_config={"full": BridgeConfiguration.FULL_BRIDGE,
+                               "half": BridgeConfiguration.HALF_BRIDGE,
+                               "quarter": BridgeConfiguration.QUARTER_BRIDGE}[
+                                   str(b.get("config", "full")).lower()],
+                voltage_excit_source=ExcitationSource.INTERNAL,
+                voltage_excit_val=float(b["excitation_v"]),
+                nominal_bridge_resistance=float(b["nominal_ohm"]),
+                first_electrical_val=0.0,
+                second_electrical_val=float(b["rated_output_mv_per_v"]),
+                electrical_units=BridgeElectricalUnits.MILLIVOLTS_PER_VOLT,
+                first_physical_val=0.0, second_physical_val=float(b["capacity"]),
+                physical_units=(BridgePhysicalUnits.POUNDS if pounds
+                                else BridgePhysicalUnits.NEWTONS))
+            ac_coupled = False                 # a bridge input is DC; nothing to set
+            return
+        if quantity == "force" and plan.via[i] != "accel":
+            from nidaqmx.constants import ForceIEPESensorSensitivityUnits, ForceUnits
+            pounds = unit == "lbf"
+            ch = task.ai_channels.add_ai_force_iepe_chan(
+                phys, **limits,
+                units=ForceUnits.POUNDS if pounds else ForceUnits.NEWTONS,
+                sensitivity=plan.sensitivities_mv_per_g[i],
+                sensitivity_units=(ForceIEPESensorSensitivityUnits.MILLIVOLTS_PER_POUND
+                                   if pounds
+                                   else ForceIEPESensorSensitivityUnits.MILLIVOLTS_PER_NEWTON),
+                current_excit_source=excit, current_excit_val=plan.excitation_a[i])
+        elif quantity == "voltage":
+            ch = task.ai_channels.add_ai_voltage_chan(phys, **limits)
+            if plan.iepe[i]:
+                ch.ai_excit_src = ExcitationSource.INTERNAL
+                ch.ai_excit_val = plan.excitation_a[i]
+        else:                                  # acceleration, or force via an accel channel
+            ch = task.ai_channels.add_ai_accel_chan(
+                phys, sensitivity=plan.sensitivities_mv_per_g[i],
+                units=AccelUnits.G, current_excit_source=excit,
+                current_excit_val=plan.excitation_a[i], **limits)
+        if ac_coupled:
+            ch.ai_coupling = Coupling.AC if plan.coupling[i] == "ac" else Coupling.DC
 
     def _identity(self, task) -> dict:
         out: dict = {}
@@ -286,6 +358,28 @@ def _spec_signal(spec, ch: int, t: np.ndarray) -> np.ndarray:
     return v
 
 
+def _hit_times(spec, t: np.ndarray) -> list[np.ndarray]:
+    """Per sample, the time of each hit of a simulated floor that could still
+    be ringing: the listed hits, and the last of the regular ones."""
+    hits = [np.full(t.size, float(h)) for h in spec.impact_times]
+    if spec.impact_every_s > 0:
+        every = spec.impact_every_s
+        hits.append(np.where(t >= every, np.floor(t / every) * every, np.inf))
+    return hits
+
+
+def _force_signal(spec, t: np.ndarray, peak: float, width_s: float) -> np.ndarray:
+    """The force channel of a simulated hammer: a half-sine pulse of *peak*
+    (the channel's unit) and *width_s* at each hit of the simulated floor, so
+    the floor's ringing and the force that caused it are in the same record."""
+    v = np.zeros(t.size, dtype=np.float64)
+    for hit in _hit_times(spec, t):
+        dt = t - hit
+        on = (dt >= 0.0) & (dt < width_s)
+        v[on] += peak * np.sin(np.pi * dt[on] / width_s)
+    return v
+
+
 class SimBackend:
     """Signal generator with the same buffer contract as the real backend.
 
@@ -300,13 +394,19 @@ class SimBackend:
                  noise_g: float = 2e-4, capacity_samples: int | None = None,
                  bias_v: list[float] | None = None,
                  time_fn: Callable[[], float] = time.monotonic, seed: int = 0,
-                 sims: list | None = None) -> None:
+                 sims: list | None = None, force_peak: float = 800.0,
+                 force_width_s: float = 0.004, force_noise: float = 0.5) -> None:
         self.plan = plan
         self.rate_hz = rate_hz
         # per plan channel: (a viblog SimNodeSpec, the channel's place in its
         # module) or None. Such a channel gets that spec's signal in place of
         # the tones here: its tones, bursts, offset and a floor that rings.
         self.sims = sims if sims is not None else [None] * plan.n
+        # A force channel of a module with a simulated floor is the hammer that
+        # hits it: a pulse of this peak (the channel's unit) and width per hit.
+        self.force_peak = force_peak
+        self.force_width_s = force_width_s
+        self.force_noise = force_noise
         self.tones = tones if tones is not None else [(12.5, 1e-3), (50.0, 5e-4)]
         self.noise_g = noise_g
         self.capacity = capacity_samples or max(int(8 * rate_hz), int(rate_hz))
@@ -360,7 +460,11 @@ class SimBackend:
         t = idx / self.rate_hz
         for ch in range(self.plan.n):
             sim = self.sims[ch] if ch < len(self.sims) else None
-            if sim is None:
+            if self.plan.quantity[ch] == "force":
+                sig = self._rng.normal(0.0, self.force_noise, n)
+                if sim is not None:
+                    sig += _force_signal(sim[0], t, self.force_peak, self.force_width_s)
+            elif sim is None:
                 sig = np.zeros(n, dtype=np.float64)
                 for f, amp in self.tones:
                     sig += amp * np.sin(2 * np.pi * f * t + ch)

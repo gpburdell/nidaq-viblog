@@ -69,7 +69,12 @@ uv run nidaq-viblog summary                  # 1 s DG11 time history + VC percen
 uv run nidaq-viblog samples                  # the samples and heel-drop tests of every session
 uv run nidaq-viblog heeldrop                 # a heel-drop test's report, written again
 uv run python -m viblog.compare_samples sessions/<dir> s003 s004   # two samples side by side
+uv run nidaq-viblog impacts                  # hit check of the last impact sample (hammer, plate)
 ```
+
+Source and path tests (a machine running, hammer or force-plate hits; force
+channels, `source_operating.yaml`, `source_impact.yaml`):
+`docs/SITE_CHARACTERIZATION_PLAN.md`.
 
 `--sim-nidaq` runs this project's NI source on a simulated chassis; `--simulate`
 uses viblog's generic simulator instead (pipeline wiring proof). Both take
