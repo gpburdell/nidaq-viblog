@@ -1,0 +1,152 @@
+# Job 6462, setup j6462_2b_impact_shaker_2ft: as setup 2 with the far block at 2 ft
+# Written 2026-12-15 away from the test computer (docs/WRITING_SETUPS.md); the
+# how-to for the day is docs/J6462_FIELD_SETUP.md. A save on the setup form
+# writes this file again without these comments.
+#
+#   uv run nidaq-viblog run --config setups/j6462_2b_impact_shaker_2ft.yaml
+
+site: j6462
+time_zone: America/New_York
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1
+    index: 1
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 1022.53}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: N
+      position: N
+      location: "slab, 12 in from foot A on the line toward F"
+      distance_ft: 1
+      distance_from: "hit point H1"
+      orientation: "unit triax; z up, x toward F"
+    - physical: ai1
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 939.771}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: N
+      position: N
+      location: "slab, 12 in from foot A on the line toward F"
+      distance_ft: 1
+      distance_from: "hit point H1"
+      orientation: "unit triax; z up, x toward F"
+    - physical: ai2
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 1083.3}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: N
+      position: N
+      location: "slab, 12 in from foot A on the line toward F"
+      distance_ft: 1
+      distance_from: "hit point H1"
+      orientation: "unit triax; z up, x toward F"
+    - physical: ai3
+      quantity: force
+      unit: lbf
+      sensor: {model: PCB 086D50, sn: '', sensitivity_mv_per_unit: 1}
+      iepe: true
+      coupling: ac
+      group: H
+      role: excitation
+  - device: cDAQ2Mod2
+    index: 2
+    channels:
+    - physical: ai0
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: F
+      position: F2
+      location: "slab, on the same line, 2 ft from foot A"
+      distance_ft: 2
+      distance_from: "hit point H1"
+      orientation: "unit 3d; block: z up, x away from H1"
+    - physical: ai1
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: F
+      position: F2
+      location: "slab, on the same line, 2 ft from foot A"
+      distance_ft: 2
+      distance_from: "hit point H1"
+      orientation: "unit 3d; block: z up, x away from H1"
+    - physical: ai2
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: F
+      position: F2
+      location: "slab, on the same line, 2 ft from foot A"
+      distance_ft: 2
+      distance_from: "hit point H1"
+      orientation: "unit 3d; block: z up, x away from H1"
+    - physical: ai3
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: T
+      position: T
+      location: "slab, the Phase 1 floor point, about 10 ft from the shaker"
+      distance_ft: 10
+      distance_from: "hit point H1"
+      orientation: "unit s"
+  - device: cDAQ2Mod3
+    index: 3
+    model: NI-9237
+    channels:
+    - physical: ai0
+      quantity: force
+      unit: lbf
+      sensor: {model: heel-drop plate, sn: ''}
+      iepe: false
+      bridge: {config: full, excitation_v: 2.5, nominal_ohm: 350, rated_output_mv_per_v: -2.1461, zero_mv_per_v: -0.0511, capacity: 1000}
+      group: P
+      position: D1
+      location: "plate centred on H1"
+raw:
+  segment_seconds: 10
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+
+setup:
+  name: j6462_2b_impact_shaker_2ft
+  modules:
+  - {device: cDAQ2Mod1, model: NI-9234, index: 1}
+  - {device: cDAQ2Mod2, model: NI-9234, index: 2}
+  - {device: cDAQ2Mod3, model: NI-9237, index: 3}
+  points:
+  - {name: H1, kind: hammer, where: "slab beside the base of foot A, 12 in from N", note: ""}
+  - {name: D1, kind: heel drop, where: "plate at H1", note: ""}
+  - {name: N, kind: accelerometer, where: "slab, 12 in from foot A on the line toward F", note: "z up, x toward F"}
+  - {name: F2, kind: accelerometer, where: "slab, on the same line, 2 ft from foot A", note: ""}
+  - {name: T, kind: accelerometer, where: "slab, the Phase 1 floor point, about 10 ft from the shaker", note: "ties this visit to Phase 1"}
+  notes: "Setup 2b (the far block moved to 2 ft, nothing else), shaker off. The 1 V/g triaxial comes off the shaker body onto the floor at N (same cables, Mod1 ai0-ai2; y is connected again on ai1); the hammer takes Mod1/ai3; the block moves from N to the far point. Impact page: hammer sets of 15 hits per tip (medium, hard, soft), 500 to 1500 lbf; then the plate, 10 drops. One 'ambient' sample of 2 min. The 393B05s read to +/-0.5 g only: hit less hard if F or T is left out as 'at its range'. Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Nominal, to be replaced from the sheets: every PCB 393B05 at 10000 mV/g with no serial number entered; the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."

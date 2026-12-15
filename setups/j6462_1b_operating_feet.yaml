@@ -1,0 +1,158 @@
+# Job 6462, setup j6462_1b_operating_feet: shaker running, second run; body and a three-axis block at each of two feet
+# Written 2026-12-15 away from the test computer (docs/WRITING_SETUPS.md); the
+# how-to for the day is docs/J6462_FIELD_SETUP.md. A save on the setup form
+# writes this file again without these comments.
+#
+#   uv run nidaq-viblog run --config setups/j6462_1b_operating_feet.yaml
+
+site: j6462
+time_zone: America/New_York
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1
+    index: 1
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 1022.53}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: R
+      position: R
+      location: "on the shaker body, on foot A above its isolator (the Phase 1 position)"
+      role: reference
+      orientation: "unit triax; z up, x along the shaker's long axis"
+    - physical: ai1
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: B
+      position: B
+      location: "slab, 12 in from a second foot (foot B)"
+      distance_ft: 1
+      distance_from: "foot B"
+      orientation: "unit 3d"
+    - physical: ai2
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 1083.3}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: R
+      position: R
+      location: "on the shaker body, on foot A above its isolator (the Phase 1 position)"
+      role: reference
+      orientation: "unit triax; z up, x along the shaker's long axis"
+    - physical: ai3
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: B
+      position: B
+      location: "slab, 12 in from a second foot (foot B)"
+      distance_ft: 1
+      distance_from: "foot B"
+      orientation: "unit 3d"
+  - device: cDAQ2Mod2
+    index: 2
+    channels:
+    - physical: ai0
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: N
+      position: N
+      location: "slab, 12 in from foot A on the line toward F"
+      distance_ft: 1
+      distance_from: "foot A"
+      orientation: "unit 3d; z up, x toward F"
+    - physical: ai1
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: N
+      position: N
+      location: "slab, 12 in from foot A on the line toward F"
+      distance_ft: 1
+      distance_from: "foot A"
+      orientation: "unit 3d; z up, x toward F"
+    - physical: ai2
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: N
+      position: N
+      location: "slab, 12 in from foot A on the line toward F"
+      distance_ft: 1
+      distance_from: "foot A"
+      orientation: "unit 3d; z up, x toward F"
+    - physical: ai3
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: B
+      position: B
+      location: "slab, 12 in from a second foot (foot B)"
+      distance_ft: 1
+      distance_from: "foot B"
+      orientation: "unit 3d"
+raw:
+  segment_seconds: 10
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+
+setup:
+  name: j6462_1b_operating_feet
+  modules:
+  - {device: cDAQ2Mod1, model: NI-9234, index: 1}
+  - {device: cDAQ2Mod2, model: NI-9234, index: 2}
+  - {device: cDAQ2Mod3, model: NI-9237, index: 3}
+  points:
+  - {name: R, kind: accelerometer, where: "on the shaker body, on foot A above its isolator (the Phase 1 position)", note: "z up, x along the shaker's long axis"}
+  - {name: N, kind: accelerometer, where: "slab, 12 in from foot A on the line toward F", note: "z up, x toward F"}
+  - {name: B, kind: accelerometer, where: "slab, 12 in from a second foot (foot B)", note: ""}
+  notes: "Setup 1, run B (the operator runs the test a second time). From run A: the sensors at F and T go onto the block at B; their cables stay on Mod1/ai3 (now B-x) and Mod2/ai3 (now B-y). Samples: 'ambient' (2 min), 'operating: full' (4 min or more). Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Nominal, to be replaced from the sheets: every PCB 393B05 at 10000 mV/g with no serial number entered; the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."
+  unused:
+  - label: H
+    kind: hammer
+    model: PCB 086D50
+    sn: ''
+    position: ''
+    location: ''
+    channels:
+    - {device: cDAQ2Mod1, physical: ai3, sensitivity: 1, unit: lbf}
+  - label: P
+    kind: plate
+    model: heel-drop plate
+    sn: ''
+    position: ''
+    location: ''
+    channels:
+    - device: cDAQ2Mod3
+      physical: ai0
+      unit: lbf
+      bridge: {config: full, excitation_v: 2.5, nominal_ohm: 350, rated_output_mv_per_v: -2.1461, zero_mv_per_v: -0.0511, capacity: 1000}

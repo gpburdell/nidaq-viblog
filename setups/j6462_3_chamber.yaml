@@ -1,0 +1,153 @@
+# Job 6462, setup j6462_3_chamber: new position beside the existing chamber; near triaxial, block in the chamber, wall base
+# Written 2026-12-15 away from the test computer (docs/WRITING_SETUPS.md); the
+# how-to for the day is docs/J6462_FIELD_SETUP.md. A save on the setup form
+# writes this file again without these comments.
+#
+#   uv run nidaq-viblog run --config setups/j6462_3_chamber.yaml
+
+site: j6462
+time_zone: America/New_York
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1
+    index: 1
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 1022.53}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: N
+      position: N2
+      location: "slab, 12 in from H2 toward the chamber"
+      distance_ft: 1
+      distance_from: "hit point H2"
+      orientation: "unit triax; z up, x toward the chamber"
+    - physical: ai1
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 939.771}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: N
+      position: N2
+      location: "slab, 12 in from H2 toward the chamber"
+      distance_ft: 1
+      distance_from: "hit point H2"
+      orientation: "unit triax; z up, x toward the chamber"
+    - physical: ai2
+      sensor: {model: triaxial IEPE 1 V/g, sn: '', sensitivity_mv_per_g: 1083.3}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: N
+      position: N2
+      location: "slab, 12 in from H2 toward the chamber"
+      distance_ft: 1
+      distance_from: "hit point H2"
+      orientation: "unit triax; z up, x toward the chamber"
+    - physical: ai3
+      quantity: force
+      unit: lbf
+      sensor: {model: PCB 086D50, sn: '', sensitivity_mv_per_unit: 1}
+      iepe: true
+      coupling: ac
+      group: H
+      role: excitation
+  - device: cDAQ2Mod2
+    index: 2
+    channels:
+    - physical: ai0
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: C
+      position: C
+      location: "inside the existing anechoic chamber, on its floor"
+      distance_ft: 5
+      distance_from: "hit point H2"
+      orientation: "unit 3d; block: z up, x away from H2"
+    - physical: ai1
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: C
+      position: C
+      location: "inside the existing anechoic chamber, on its floor"
+      distance_ft: 5
+      distance_from: "hit point H2"
+      orientation: "unit 3d; block: z up, x away from H2"
+    - physical: ai2
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: C
+      position: C
+      location: "inside the existing anechoic chamber, on its floor"
+      distance_ft: 5
+      distance_from: "hit point H2"
+      orientation: "unit 3d; block: z up, x away from H2"
+    - physical: ai3
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: W
+      position: W
+      location: "building slab at the foot of the chamber wall, outside, facing H2"
+      distance_ft: 3
+      distance_from: "hit point H2"
+      orientation: "unit s"
+  - device: cDAQ2Mod3
+    index: 3
+    model: NI-9237
+    channels:
+    - physical: ai0
+      quantity: force
+      unit: lbf
+      sensor: {model: heel-drop plate, sn: ''}
+      iepe: false
+      bridge: {config: full, excitation_v: 2.5, nominal_ohm: 350, rated_output_mv_per_v: -2.1461, zero_mv_per_v: -0.0511, capacity: 1000}
+      group: P
+      position: D2
+      location: "plate centred on H2"
+raw:
+  segment_seconds: 10
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+
+setup:
+  name: j6462_3_chamber
+  modules:
+  - {device: cDAQ2Mod1, model: NI-9234, index: 1}
+  - {device: cDAQ2Mod2, model: NI-9234, index: 2}
+  - {device: cDAQ2Mod3, model: NI-9237, index: 3}
+  points:
+  - {name: H2, kind: hammer, where: "slab at the planned position of the shaker foot nearest the chamber", note: ""}
+  - {name: H3, kind: hammer, where: "slab at the planned position of the second-nearest foot", note: "if time allows"}
+  - {name: D2, kind: heel drop, where: "plate at H2", note: ""}
+  - {name: N2, kind: accelerometer, where: "slab, 12 in from H2 toward the chamber", note: "beside the line if the wall is closer than 2 ft"}
+  - {name: C, kind: accelerometer, where: "inside the existing anechoic chamber, on its floor", note: "EDIT: what it stands on, and the distance from H2"}
+  - {name: W, kind: accelerometer, where: "building slab at the foot of the chamber wall, outside, facing H2", note: ""}
+  notes: "Setup 3. First, samples by hand on the live page with no hammer: 'ambient' (5 min, shaker off) and 'operating: full, shaker at its present place' (4 min, the operator runs the test): today's condition inside the chamber. Then the impact page: hammer sets at H2 (15 hits per tip), the plate at D2, and hammer sets at H3 if time allows. Note what C stands on (building slab, the chamber's own slab, a floated floor). Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Nominal, to be replaced from the sheets: every PCB 393B05 at 10000 mV/g with no serial number entered; the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."
