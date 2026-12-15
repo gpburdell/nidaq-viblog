@@ -125,8 +125,13 @@ nidaq:
     #       quantity: force
     #       unit: lbf
     #       iepe: false
-    #       bridge: {config: full, excitation_v: 10, nominal_ohm: 350,
+    #       bridge: {config: full, excitation_v: 2.5, nominal_ohm: 350,
     #                rated_output_mv_per_v: 2.0, capacity: 1000}   # capacity in `unit`
+    #       # rated_output_mv_per_v: the change in reading from no load to `capacity`;
+    #       # negative if the reading falls under load. zero_mv_per_v (optional): the
+    #       # reading with nothing on it, taken off so an empty plate reads 0.
+    #       # excitation_v: the NI-9237 gives 2.5, 3.3, 5 or 10 V but little power;
+    #       # keep 2.5 V for load cells wired together unless their sheet allows more.
     #       group: P
 # The sensor table of session.json (`sensors`) is made from the channels above:
 # label = group, axis, model and serial number = sensor.model and sensor.sn.
@@ -233,7 +238,7 @@ class ChannelConfig:
     via: str = ""                       # "accel": build a force channel as an accel
                                         # channel (same numbers; bench fallback)
     bridge: dict | None = None          # NI-9237: config, excitation_v, nominal_ohm,
-                                        # rated_output_mv_per_v, capacity
+                                        # rated_output_mv_per_v, capacity, zero_mv_per_v
 
     def __post_init__(self) -> None:
         self.quantity = (self.quantity or "acceleration").strip().lower()
@@ -416,10 +421,17 @@ class NidaqConfig:
                     if str(b.get("config", "full")).lower() not in BRIDGE_CONFIGS:
                         raise ValueError(f"{where}: bridge.config must be one of "
                                          f"{', '.join(BRIDGE_CONFIGS)}")
-                    for key in ("excitation_v", "nominal_ohm", "rated_output_mv_per_v",
-                                "capacity"):
+                    for key in ("excitation_v", "nominal_ohm", "capacity"):
                         if not float(b.get(key) or 0) > 0:
                             raise ValueError(f"{where}: bridge.{key} must be a positive number")
+                    # negative where the bridge reads negative under load (bench,
+                    # 2026-12-15: the heel-drop plate does), so force comes out positive
+                    if float(b.get("rated_output_mv_per_v") or 0) == 0:
+                        raise ValueError(f"{where}: bridge.rated_output_mv_per_v must not be 0")
+                    try:
+                        float(b.get("zero_mv_per_v") or 0)
+                    except (TypeError, ValueError):
+                        raise ValueError(f"{where}: bridge.zero_mv_per_v must be a number") from None
                     if "9237" not in m.model:
                         warnings.append(f"{where}: a bridge channel on a module said to be "
                                         f"{m.model} - bridges need an NI-9237 (model: NI-9237)")

@@ -290,6 +290,14 @@ def test_a_bridge_channel_needs_its_table_and_takes_its_range_from_the_capacity(
     assert channel_plan(cfg).bridge[0]["rated_output_mv_per_v"] == 2.0
     with pytest.raises(ValueError):          # no capacity
         _nidaq(tmp_path, good.replace(", capacity: 1000", ""), model="NI-9237").validate(_NoTrigger)
+    # a plate that reads negative under load, with its empty reading taken off
+    plate = good.replace("rated_output_mv_per_v: 2.0", "rated_output_mv_per_v: -2.146, zero_mv_per_v: -0.0511")
+    cfg = _nidaq(tmp_path, plate, model="NI-9237")
+    cfg.validate(_NoTrigger)
+    assert channel_plan(cfg).bridge[0]["rated_output_mv_per_v"] == -2.146
+    with pytest.raises(ValueError):          # a rated output of 0 is no calibration
+        _nidaq(tmp_path, good.replace("rated_output_mv_per_v: 2.0", "rated_output_mv_per_v: 0"),
+               model="NI-9237").validate(_NoTrigger)
     with pytest.raises(ValueError):          # an NI-9237 channel with no bridge table
         _nidaq(tmp_path, "{physical: ai0, sensor: {sensitivity_mv_per_g: 100}}",
                model="NI-9237").validate(_NoTrigger)
@@ -302,3 +310,51 @@ def test_the_presets_load() -> None:
     assert op.rate_hz == im.rate_hz == 5120.0
     assert sum(len(m.channels) for m in op.modules) == sum(len(m.channels) for m in im.modules) == 8
     assert [c.quantity for m in im.modules for c in m.channels].count("force") == 1
+
+
+# -- a person on a force plate (bench, 2026-12-15) ----------------------------
+
+def _plate_record(weight=195.0, peaks=(430.0, 360.0, 365.0, 400.0), *, dc=True):
+    """Heel drops on a plate: the person steps on at 3 s and off near the end;
+    for each drop the plate unloads for 0.25 s as the heels fall, then takes a
+    40 ms pulse. A floor of 12 Hz answers the force less the standing weight."""
+    n = int((8.0 + len(peaks) * 6.0 + 6.0) * FS)
+    t = np.arange(n) / FS
+    dyn = np.zeros(n)
+    for k, peak in enumerate(peaks):
+        t0 = 8.0 + k * 6.0
+        fall = (t >= t0 - 0.25) & (t < t0)
+        dyn[fall] -= 0.9 * weight * np.sin(np.pi * (t[fall] - (t0 - 0.25)) / 0.25)
+        hit = (t >= t0) & (t < t0 + 0.04)
+        dyn[hit] += peak * np.sin(np.pi * (t[hit] - t0) / 0.04)
+    on = (t >= 3.0) & (t < t[-1] - 3.0)
+    force = np.where(on, weight, 0.0) + dyn + np.random.default_rng(3).normal(0, 0.25, n)
+    w, z = 2 * np.pi * 12.0, 0.05
+    h = np.exp(-z * w * t[: int(3 * FS)]) * np.sin(w * t[: int(3 * FS)])
+    resp = 2e-6 * np.convolve(dyn, h)[:n] + np.random.default_rng(4).normal(0, 2e-5, n)
+    return [
+        impacts.Channel("P", 3, "ai0", quantity="force", unit="lbf", role="excitation",
+                        group="P", range=1000.0, dc=dc, values=force),
+        impacts.Channel("N-z", 1, "ai2", group="N", axis="z", range=5.0, values=resp),
+    ]
+
+
+def test_heel_drops_on_a_plate_are_measured_from_the_standing_weight() -> None:
+    r = impacts.check(_Sample, _plate_record(), FS, target=4, fmax=100)
+    drops = [h for h in r["hits"] if h["used"]]
+    assert len(drops) == r["accepted"] == 4, impacts.text(r)
+    assert [h["peak"] for h in drops] == pytest.approx([430, 360, 365, 400], rel=0.05)
+    assert all(h["standing"] == pytest.approx(195, abs=3) for h in drops)
+    # stepping on and off so sharply that it reads as a peak is not a drop
+    assert all("stepping on or off" in h["why_not"] for h in r["hits"] if not h["used"])
+    assert r["settings"]["baseline_s"] == 2.0 and r["settings"]["force_window_s"] == 0.3
+    assert r["verdict"].startswith("ENOUGH") and "standing" in impacts.text(r)
+    band = r["responses"][0]["coherent"]
+    assert band["from_hz"] <= 8 and band["to_hz"] >= 16      # about the floor's 12 Hz
+
+
+def test_a_hammer_record_is_read_as_before() -> None:
+    r = impacts.check(_Sample, _record([900, 1100, 1000, 950]), FS, target=4)
+    assert r["settings"]["baseline_s"] == 0.0 and r["settings"]["force_window_s"] == 0.03
+    assert r["settings"]["pretrigger_s"] == 0.05 and r["hits"][0]["standing"] is None
+    assert "standing" not in impacts.text(r)

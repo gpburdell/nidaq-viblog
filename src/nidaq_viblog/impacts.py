@@ -18,6 +18,17 @@ the verdict.
 
 It works on a session that is still recording: raw segments already closed
 are read, so keep ``raw.segment_seconds`` short (10) for impact work.
+
+**A force plate with a person on it** (a bridge channel: it reads steady
+load, which an IEPE hammer does not). The force of a heel drop is what the
+plate reads less the person's standing weight, so the level the record sits
+on is followed (a running median over 2 s) and taken off before hits are
+looked for. Without that the standing weight itself reads as hits (bench,
+2026-12-15). A peak across which that level changes is someone stepping on or
+off, and is left out. A heel drop also starts before its peak: the heels fall for
+about 0.3 s with the plate unloaded. So for a bridge channel the block starts
+0.5 s before the peak and the force is kept until 0.3 s after it, where a
+hammer's are 0.05 s and 0.03 s.
 """
 
 from __future__ import annotations
@@ -49,6 +60,7 @@ class Channel:
     axis: str = ""
     position: str = ""
     range: float = float("inf")  # full scale in `unit`
+    dc: bool = False            # reads steady load (a bridge): see standing_level
     values: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
 
 
@@ -84,7 +96,7 @@ def session_channels(session: Path) -> tuple[list[Channel], dict[int, float]]:
                 unit=str(f.get("unit") or "g"),
                 role=str(f.get("role") or "response"), group=group, axis=axis,
                 position=str(f.get("position") or f.get("location") or ""),
-                range=float(rng) if rng else float("inf")))
+                range=float(rng) if rng else float("inf"), dc=bool(f.get("bridge"))))
     seen: dict[str, int] = {}
     for c in out:                           # two channels of a group with no axis
         seen[c.key] = seen.get(c.key, 0) + 1
@@ -203,12 +215,33 @@ def _force_reach(f, gff, drop_db: float = 20.0) -> float | None:
     return float(f[start + below[0]]) if below.size else float(f[-1])
 
 
+def standing_level(force: np.ndarray, fs: float, window_s: float = 2.0) -> np.ndarray:
+    """The level a force record sits on, sample by sample: the running median
+    over *window_s* of its 20 ms means. It follows a person stepping on and
+    off a plate and their standing weight, and not a pulse much shorter than
+    the window."""
+    from scipy import ndimage
+    blk = max(1, int(round(0.02 * fs)))
+    n = force.size // blk
+    if n < 3:
+        return np.full(force.size, float(np.median(force)) if force.size else 0.0)
+    means = force[: n * blk].reshape(n, blk).mean(axis=1)
+    size = max(3, int(round(window_s / 0.02)) | 1)
+    level = ndimage.median_filter(means, size=size, mode="nearest")
+    return np.interp(np.arange(force.size), (np.arange(n) + 0.5) * blk, level)
+
+
 def check(sample, channels: list[Channel], fs: float, *, force: str | None = None,
-          min_force: float = 50.0, block_s: float = 4.0, pretrigger_s: float = 0.05,
-          force_window_s: float = 0.03, fmin: float = 4.0, fmax: float | None = None,
+          min_force: float = 50.0, block_s: float = 4.0, pretrigger_s: float | None = None,
+          force_window_s: float | None = None, baseline_s: float | None = None,
+          fmin: float = 4.0, fmax: float | None = None,
           min_coherence: float = 0.8, target: int = TARGET_HITS) -> dict:
     """Check one impact sample; a dict that can go to JSON, with the vibcore
-    result under ``"_frf"`` (taken out before it is written)."""
+    result under ``"_frf"`` (taken out before it is written).
+
+    *pretrigger_s*, *force_window_s* and *baseline_s* left as None take the
+    values for the kind of force channel: 0.05, 0.03 and 0 (no level
+    followed) for a hammer; 0.5, 0.3 and 2 for a plate (a bridge channel)."""
     from vibcore import impact as vimpact
 
     forces = [c for c in channels if c.quantity == "force"]
@@ -226,7 +259,14 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
         name = max(groups, key=lambda g: float(np.max(np.abs(
             sum(c.values for c in groups[g]) - np.median(sum(c.values for c in groups[g]))))))
     members = groups[name]
+    plate = any(c.dc for c in members)
+    pretrigger_s = (0.5 if plate else 0.05) if pretrigger_s is None else pretrigger_s
+    force_window_s = (0.3 if plate else 0.03) if force_window_s is None else force_window_s
+    baseline_s = (2.0 if plate else 0.0) if baseline_s is None else baseline_s
     f_values = sum(c.values for c in members)      # a plate of several load cells: their sum
+    level = standing_level(f_values, fs, baseline_s) if baseline_s > 0 else None
+    if level is not None:
+        f_values = f_values - level                 # force from the standing weight
     f_unit = members[0].unit
     f_range = min(c.range for c in members)
     responses = [c for c in channels if c.quantity == "acceleration"]
@@ -243,6 +283,14 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
                             >= CLIP_FRACTION * c.range for c in members):
             h.clipped = True
             notes.append("force clipped")
+        if level is not None:                # stepping on or off is not a drop
+            away = int(round(1.5 * fs))
+            before = float(level[max(0, h.index - away)])
+            after = float(level[min(level.size - 1, h.index + away)])
+            if abs(after - before) > max(20.0, 0.2 * h.peak):
+                h.clipped = True            # vibcore leaves it out of the average
+                notes.append(f"the load on the plate changed by {after - before:+.0f} "
+                             f"{f_unit} (stepping on or off, not a drop)")
         s, e = h.index - pre, h.index - pre + nblk
         if s >= 0 and e <= f_values.size:
             at_range = [c.key for c in responses if np.isfinite(c.range)
@@ -268,6 +316,7 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
         s, e = max(0, h.index - pre), min(f_values.size, h.index - pre + nblk)
         rows.append({
             "hit": i, "t_s": round(h.t, 3), "peak": round(h.peak, 1), "unit": f_unit,
+            "standing": None if level is None else round(float(level[h.index]), 1),
             "used": bool(h.used), "why_not": "; ".join(notes),
             "response_peak": {c.key: float(np.max(np.abs(c.values[s:e]))) for c in responses},
         })
@@ -307,7 +356,8 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
                   "reach_hz": (_force_reach(frf.f, frf.Gff) if frf is not None and clean
                                else None)},
         "settings": {"min_force": min_force, "block_s": block_s, "pretrigger_s": pretrigger_s,
-                     "force_window_s": force_window_s, "fmin": fmin, "fmax": fmax,
+                     "force_window_s": force_window_s, "baseline_s": baseline_s,
+                     "fmin": fmin, "fmax": fmax,
                      "min_coherence": min_coherence, "target": target},
         "hits": rows, "accepted": used, "responses": per_response,
         "warnings": list(frf.warnings) if frf is not None else [],
@@ -326,15 +376,22 @@ def text(result: dict) -> str:
         f"   {result['duration_s']:g} s at {result['fs']:g} S/s",
         f"Force channel {f['name']} ({f['unit']})"
         + (f", range +/-{f['range']:g} {f['unit']}" if f["range"] else ""),
-        "",
-        f"{'hit':>3} {'time s':>8} {'peak ' + f['unit']:>10}  result",
     ]
+    followed = result["settings"].get("baseline_s")
+    if followed:
+        lines.append(f"Peaks are measured from the level the plate sits at (the standing "
+                     f"weight), followed over {followed:g} s.")
+    head = f"{'hit':>3} {'time s':>8} {'peak ' + f['unit']:>10}"
+    lines += ["", head + (f" {'standing':>9}" if followed else "") + "  result"]
     for r in result["hits"]:
-        lines.append(f"{r['hit']:>3} {r['t_s']:>8.2f} {r['peak']:>10.0f}  "
+        lines.append(f"{r['hit']:>3} {r['t_s']:>8.2f} {r['peak']:>10.0f}"
+                     + (f" {r['standing']:>9.0f}" if followed and r.get("standing") is not None
+                        else "")
+                     + "  "
                      + ("accepted" if r["used"] else f"NOT USED: {r['why_not'] or 'not clean'}"))
     if f["reach_hz"]:
-        lines += ["", f"The tip put force in up to about {f['reach_hz']:.0f} Hz "
-                      f"(20 dB below its largest)."]
+        lines += ["", f"{'The drops' if followed else 'The tip'} put force in up to about "
+                      f"{f['reach_hz']:.0f} Hz (20 dB below its largest)."]
     if result["responses"]:
         s = result["settings"]
         lines += ["", f"Coherence of {s['min_coherence']:g} or more, 1/3-octave bands "
@@ -427,9 +484,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--block", type=float, default=4.0, dest="block_s",
                    help="seconds analysed after each hit; leave that long between hits "
                         "(default 4)")
-    p.add_argument("--force-window", type=float, default=0.03, dest="force_window_s",
-                   help="seconds of force kept after the peak (default 0.03; a heel drop "
-                        "on a plate: 0.3)")
+    p.add_argument("--force-window", type=float, default=None, dest="force_window_s",
+                   help="seconds of force kept after the peak (default 0.03 for a hammer, "
+                        "0.3 for a plate)")
+    p.add_argument("--pretrigger", type=float, default=None, dest="pretrigger_s",
+                   help="seconds of each block before the force peak (default 0.05 for a "
+                        "hammer, 0.5 for a plate: the heels fall before they land)")
+    p.add_argument("--baseline", type=float, default=None, dest="baseline_s",
+                   help="follow the level the force sits on over this many seconds and "
+                        "measure from it (default 2 for a plate with a person on it, "
+                        "0 = off for a hammer)")
     p.add_argument("--fmin", type=float, default=4.0)
     p.add_argument("--fmax", type=float, default=None, help="default: 2000 Hz or 0.39 x rate")
     p.add_argument("--min-coherence", type=float, default=0.8)
@@ -443,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
         sample, channels, fs = read_sample(session, args.sample)
         result = check(sample, channels, fs, force=args.force, min_force=args.min_force,
                        block_s=args.block_s, force_window_s=args.force_window_s,
+                       pretrigger_s=args.pretrigger_s, baseline_s=args.baseline_s,
                        fmin=args.fmin, fmax=args.fmax, min_coherence=args.min_coherence,
                        target=args.target)
     except (FileNotFoundError, KeyError, ValueError) as e:

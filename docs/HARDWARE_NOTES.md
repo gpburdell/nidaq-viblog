@@ -123,3 +123,66 @@ values read 4.8 % high (multiply by 1033.3009 / 1083.3009 = 0.9538).
 - TEDS availability on the actual sensor inventory
 - USB re-enumeration behavior and timing after disconnect
 - Host-vs-timebase drift measurement over ≥1 h
+
+## Bench findings, 2026-12-15 (cDAQ-9174, two NI 9234, one NI 9237)
+
+Section 5 of `SITE_CHARACTERIZATION_PLAN.md`, on the hardware computer
+(NI-DAQmx 20.1, nidaqmx-python 1.5.0). Sessions: `20261215_134346_bench_check`,
+`20261215_135502_bench_frf`. Config for this set: `bench_frf.yaml`.
+
+- **Chassis name.** The chassis is `cDAQ2` on this computer (modules
+  `cDAQ2Mod1` to `Mod3`); the presets say `cDAQ1`. Run
+  `nidaq-viblog devices` and set `chassis:` and `device:` to what it prints.
+- **Eight channels at 5120 S/s** (two NI 9234, live page open): 640 s,
+  3,276,363 samples a module, none missing, no buffer overflow, actual rate
+  5120.0. Largest poll time 14 ms of the 100 ms interval.
+- **A sample from the page** is listed by `samples` and read by
+  `vibcore.io.read_samples` (5120 S/s, every channel).
+- **Force IEPE channel on the NI 9234:** `add_ai_force_iepe_chan` (lbf and N)
+  passes the driver's task verification with seven accel channels beside it.
+  Not yet run with a hammer connected.
+- **NI 9234 and NI 9237 in one task:** it builds, starts and runs. The driver
+  clocks all three modules from module 1's 13.1072 MHz timebase, so the task
+  runs at the NI 9234 rate asked for (5120.0; also 10240, 12800, 25600). An
+  NI 9237 **alone** cannot do 5120: it runs from 12.8 MHz and gives 5000 or
+  5555.56. A second task on the NI 9237 can run while a task on the NI 9234s
+  is running.
+- **Bridge excitation.** The driver accepts 2.5, 3.3, 5 and 10 V without
+  regard to the load. The module's excitation power is limited (150 mW in its
+  data sheet: to be confirmed), which load cells wired together exceed at 5 V
+  and above. 2.5 V was used.
+- **Heel-drop plate** (load cells summed into `ai0`, full bridge, 2.5 V):
+  - empty: -0.0511 mV/V, steady to 0.00002 mV/V from second to second;
+  - a person of 191.7 lb (weighed on another scale): **-0.4114 mV/V**, so
+    **466 lbf per mV/V, and the reading falls under load**; back to within
+    0.0005 mV/V (0.2 lb) after stepping off;
+  - in the config that is `rated_output_mv_per_v: -2.1461`,
+    `zero_mv_per_v: -0.0511`, `capacity: 1000`. Both keys were made to take
+    this (a negative rated output; an empty-plate zero);
+  - in lbf: empty +0.4, noise 0.24 rms at 5120 S/s. The same person later
+    read 193 to 196 lbf over 20 s (1 to 2 % high, rising). Not explained:
+    check with a dead weight at the centre and at a corner.
+- **Heel drops on the plate** (three, standing weight 195 lbf): the plate
+  unloads to about 20 lbf for 0.25 s as the heels fall, then a pulse of
+  355 to 435 lbf above the standing weight, about 40 ms wide. Force reaches
+  to about 22 Hz (20 dB down). Accelerometers on the same bench: coherence
+  0.8 or more from 5 to 80 Hz on the vertical channels, with three drops.
+- **Hit check on a plate.** As first written it took the standing weight as
+  hits and threw the drops out as double hits. `impacts` now, for a bridge
+  channel: follows the level the plate sits at (running median, 2 s) and
+  measures from it; starts each block 0.5 s before the peak and keeps the
+  force until 0.3 s after; leaves out a peak across which the level changes
+  (stepping on or off). `--baseline`, `--pretrigger` and `--force-window`
+  override. A hammer is read as before.
+- **Delay between the two kinds of module:** not measured. In the heel drops
+  the accelerometer peak came about 10 ms before the force peak, which is
+  partly the drop itself (the first contact is sharper than the force peak).
+  Tap the plate and an accelerometer on it together to separate the two.
+- **Operator notes.** Wait for the module cards to read OK (20 s after start)
+  before Start sample. A force channel's card shows its peak with "g" after
+  it: read it as the force unit. The NI 9237's card threshold line means
+  nothing.
+
+Still open: the hammer (check 5), the module delay, the plate's own capacity
+and bridge resistance, and the triaxials' calibrated sensitivities (1000 mV/g
+nominal is in `bench_frf.yaml`).

@@ -214,7 +214,9 @@ class NidaqmxBackend:
           numbers stored are the same. Use it if the force channel type is
           refused on the bench.
         * force with a ``bridge`` table (NI-9237, load cells): a two-point
-          linear bridge force channel, 0 to rated output = 0 to capacity.
+          linear bridge force channel, ``zero_mv_per_v`` (0 if not given) = 0
+          and that plus the rated output = capacity. The rated output may be
+          negative (a bridge that reads negative under load).
         * voltage: the input in volts, IEPE on only if asked for.
 
         The force IEPE and bridge channel calls are from the nidaqmx
@@ -245,8 +247,9 @@ class NidaqmxBackend:
                 voltage_excit_source=ExcitationSource.INTERNAL,
                 voltage_excit_val=float(b["excitation_v"]),
                 nominal_bridge_resistance=float(b["nominal_ohm"]),
-                first_electrical_val=0.0,
-                second_electrical_val=float(b["rated_output_mv_per_v"]),
+                first_electrical_val=float(b.get("zero_mv_per_v") or 0.0),
+                second_electrical_val=(float(b.get("zero_mv_per_v") or 0.0)
+                                       + float(b["rated_output_mv_per_v"])),
                 electrical_units=BridgeElectricalUnits.MILLIVOLTS_PER_VOLT,
                 first_physical_val=0.0, second_physical_val=float(b["capacity"]),
                 physical_units=(BridgePhysicalUnits.POUNDS if pounds

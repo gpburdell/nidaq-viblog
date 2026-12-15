@@ -1,0 +1,104 @@
+# Bench set of 2026-12-15: cDAQ-9174 (cDAQ2) with two NI-9234 and one NI-9237.
+# A triaxial accelerometer on each NI-9234 and the heel-drop plate (load cells
+# summed into one channel) on the NI-9237. For FRF tests with the plate; add
+# the hammer on module 1 channel 3 when it is here (see source_impact.yaml).
+#
+#   uv run nidaq-viblog run --config bench_frf.yaml          (window 1)
+#   uv run nidaq-viblog serve --port 8081                    (window 2; http://127.0.0.1:8081)
+#   uv run nidaq-viblog impacts --force-window 0.3           (after each Stop sample)
+#
+# Each set of drops is a sample named   plate: @ <point>
+# Stay on the plate from Start sample to Stop sample: the hit check takes the
+# middle value of the force record as zero.
+
+site: bench_frf
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false           # raw is written only between Start sample and Stop sample
+
+output_dir: sessions
+source: nidaq
+
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120                   # all three modules run at 5120.0 from module 1's clock
+  bias_check: false
+  settle_s: 20
+  modules:
+    - device: cDAQ2Mod1           # NI 9234 sn 22017923
+      channels:
+        - physical: ai0
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}   # nominal
+          iepe: true
+          coupling: ac
+          axis: x
+          group: N
+          position: ""
+        - physical: ai1
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: y
+          group: N
+        - physical: ai2
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: N
+    - device: cDAQ2Mod2           # NI 9234 sn 27338593 (spare triaxial)
+      channels:
+        - physical: ai0
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: x
+          group: F
+          position: ""
+        - physical: ai1
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: y
+          group: F
+        - physical: ai2
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          iepe: true
+          coupling: ac
+          axis: z
+          group: F
+    - device: cDAQ2Mod3           # NI 9237 sn 19593770
+      model: NI-9237
+      channels:
+        - physical: ai0           # heel-drop plate: load cells summed into one channel
+          quantity: force
+          unit: lbf
+          iepe: false
+          # Calibrated in place 2026-12-15 at 2.5 V: a person of 191.7 lb changed
+          # the reading by -0.4114 mV/V (466 lbf per mV/V; it falls under load);
+          # the empty plate read -0.0511 mV/V. capacity is only the scale's second
+          # point and the level the hit check calls clipped; the plate's own
+          # capacity is not known here.
+          bridge: {config: full, excitation_v: 2.5, nominal_ohm: 350,
+                   rated_output_mv_per_v: -2.1461, zero_mv_per_v: -0.0511, capacity: 1000}
+          group: P
+          position: ""
+
+raw:
+  segment_seconds: 10
+
+processing:
+  window_s: 1.0
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+
+ring_seconds: 60
+
+control:
+  port: 47555
+
+poll_ms: 100
+health_interval_s: 5
