@@ -139,8 +139,22 @@ Section 5 of `SITE_CHARACTERIZATION_PLAN.md`, on the hardware computer
 - **A sample from the page** is listed by `samples` and read by
   `vibcore.io.read_samples` (5120 S/s, every channel).
 - **Force IEPE channel on the NI 9234:** `add_ai_force_iepe_chan` (lbf and N)
-  passes the driver's task verification with seven accel channels beside it.
-  Not yet run with a hammer connected.
+  passes the driver's task verification with seven accel channels beside it,
+  and runs (below).
+- **Modal hammer** (PCB 086D50 sledge, 1 mV/lbf nominal, on `cDAQ2Mod1/ai3`;
+  session `20261215_142323_bench_frf`, sample s001): three hits of 1275, 1591
+  and 1597 lbf, all accepted; pulse about 8 ms wide; force within 20 dB of its
+  largest up to 205 Hz with the tip fitted; coherence 0.8 or more from about
+  6 to 200 Hz on the vertical channels. After each pulse the channel sits
+  about 40 lbf below zero for a while (AC coupling), which the 30 ms force
+  window leaves out. A deliberately clipped hit was not made: the clipping
+  flag is tested on simulated records only.
+- **TEDS.** The hammer has a TEDS chip, but `configure_teds` fails with
+  -200741 (a TEDS sensor NI-DAQmx does not support). It also cannot be tried
+  while a task holds the module (-201105). Sensitivities go in the config by
+  hand.
+- **A 25-minute run of all three modules** (1480 s, 5120 S/s): 7,577,194
+  samples a module, none missing.
 - **NI 9234 and NI 9237 in one task:** it builds, starts and runs. The driver
   clocks all three modules from module 1's 13.1072 MHz timebase, so the task
   runs at the NI 9234 rate asked for (5120.0; also 10240, 12800, 25600). An
@@ -183,6 +197,7 @@ Section 5 of `SITE_CHARACTERIZATION_PLAN.md`, on the hardware computer
   it: read it as the force unit. The NI 9237's card threshold line means
   nothing.
 
-Still open: the hammer (check 5), the module delay, the plate's own capacity
-and bridge resistance, and the triaxials' calibrated sensitivities (1000 mV/g
-nominal is in `bench_frf.yaml`).
+Still open: a clipped hit on hardware, the module delay, the plate reading
+1 to 2 % high, the plate's own capacity and bridge resistance, and the
+calibrated sensitivities of the triaxials and the hammer (nominal values are
+in `bench_frf.yaml`).

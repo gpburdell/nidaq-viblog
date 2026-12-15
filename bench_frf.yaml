@@ -1,15 +1,16 @@
 # Bench set of 2026-12-15: cDAQ-9174 (cDAQ2) with two NI-9234 and one NI-9237.
 # A triaxial accelerometer on each NI-9234 and the heel-drop plate (load cells
-# summed into one channel) on the NI-9237. For FRF tests with the plate; add
-# the hammer on module 1 channel 3 when it is here (see source_impact.yaml).
+# summed into one channel) on the NI-9237, and the modal hammer on module 1
+# channel 3. With both a hammer and a plate, the hit check takes the one that
+# was hit; name it with --force H or --force P to be sure.
 #
 #   uv run nidaq-viblog run --config bench_frf.yaml          (window 1)
 #   uv run nidaq-viblog serve --port 8081                    (window 2; http://127.0.0.1:8081)
-#   uv run nidaq-viblog impacts --force-window 0.3           (after each Stop sample)
+#   uv run nidaq-viblog impacts                             (after each Stop sample)
 #
-# Each set of drops is a sample named   plate: @ <point>
-# Stay on the plate from Start sample to Stop sample: the hit check takes the
-# middle value of the force record as zero.
+# Each set is a sample named   plate: @ <point>   or   impact: <tip> @ <point>
+# Wait for the module cards to read OK before Start sample. Leave 5 s between
+# hits or drops and stand still after each: 4 s after every one are analysed.
 
 site: bench_frf
 mode: record
@@ -48,6 +49,18 @@ nidaq:
           coupling: ac
           axis: z
           group: N
+        - physical: ai3           # the modal hammer
+          quantity: force
+          unit: lbf
+          # PCB 086D50 sledge, 5000 lbf: 1 mV/lbf nominal (as given by the owner,
+          # 2026-12-15). Put the value of its calibration sheet here when it is to
+          # hand. Its TEDS chip is there but NI-DAQmx cannot decode it (-200741).
+          # At 1 mV/lbf the +/-5 V input reaches 5000 lbf: the hammer's own limit.
+          sensor: {model: "PCB 086D50", sn: "", sensitivity_mv_per_unit: 1.0}
+          iepe: true
+          coupling: ac
+          group: H
+          role: excitation
     - device: cDAQ2Mod2           # NI 9234 sn 27338593 (spare triaxial)
       channels:
         - physical: ai0
