@@ -1,0 +1,78 @@
+# Example setup: hammer test with three single-axis accelerometers, vertical,
+# in a line away from the hit point. Sensitivities here are NOMINAL (10 V/g):
+# put in each sensor's own value and serial number from its calibration sheet.
+# A 10 V/g sensor reads to +/-0.5 g only on the +/-5 V input.
+
+site: lab_a
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1
+    index: 1
+    channels:
+    - physical: ai0
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z                       # a single-axis sensor still says which axis it measures
+      group: A
+      position: A1
+      location: "5 ft from H1"
+    - physical: ai1
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: B                      # each sensor its own label
+      position: A2
+      location: "10 ft from H1"
+    - physical: ai2
+      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: C
+      position: A3
+      location: "20 ft from H1"
+    - physical: ai3
+      quantity: force
+      unit: lbf
+      sensor: {model: PCB 086D50, sn: '', sensitivity_mv_per_unit: 1}
+      iepe: true
+      coupling: ac
+      group: H
+raw:
+  segment_seconds: 10
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+
+setup:
+  name: hammer_three_single_axis
+  modules:
+  - {device: cDAQ2Mod1, model: NI-9234, index: 1}
+  - {device: cDAQ2Mod2, model: NI-9234, index: 2}
+  - {device: cDAQ2Mod3, model: NI-9237, index: 3}
+  points:
+  - {name: H1, kind: hammer, where: "bay C-4 midspan", note: "soft tip"}
+  - {name: A1, kind: accelerometer, where: "5 ft east of H1", note: ""}
+  - {name: A2, kind: accelerometer, where: "10 ft east of H1", note: ""}
+  - {name: A3, kind: accelerometer, where: "20 ft east of H1", note: ""}
+  notes: "Example with nominal sensitivities."

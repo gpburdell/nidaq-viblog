@@ -1,0 +1,119 @@
+# Example setup: hammer test, one triaxial beside the hit point and one far.
+# Written by hand. Copy it to setups/<name>.yaml, set `site`, `setup.name`
+# (= the file name without .yaml), the serial numbers and the sensitivities,
+# then:   uv run nidaq-viblog check-setup setups/<name>.yaml
+# Every key is explained in docs/WRITING_SETUPS.md.
+
+site: lab_a                         # the job or place: names the session folders
+# time_zone: America/Denver         # only where the site's zone is not this computer's
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false             # nothing is recorded until a sample is started
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2                    # as `nidaq-viblog devices` prints it on the test computer
+  rate_hz: 5120
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1               # NI 9234, slot 1
+    index: 1                        # = the slot: the module's number in every session
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1022.5281}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: N                      # the sensor's label; the three axes share it
+      position: A1                  # the point it sits at (a name in setup.points)
+      location: "slab, 1 ft north of the hit point H1"
+    - physical: ai1
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 939.7713}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: N
+      position: A1
+      location: "slab, 1 ft north of the hit point H1"
+    - physical: ai2
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1083.3009}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: N
+      position: A1
+      location: "slab, 1 ft north of the hit point H1"
+    - physical: ai3
+      quantity: force
+      unit: lbf
+      sensor: {model: PCB 086D50, sn: '', sensitivity_mv_per_unit: 1}   # mV per lbf, nominal
+      iepe: true
+      coupling: ac
+      group: H
+  - device: cDAQ2Mod2               # NI 9234, slot 2
+    index: 2
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1000}   # nominal: no sheet yet
+      iepe: true
+      coupling: ac
+      axis: x
+      group: F
+      position: A2
+      location: "slab, 20 ft east of H1, bay C-5 midspan"
+    - physical: ai1
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1000}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: F
+      position: A2
+      location: "slab, 20 ft east of H1, bay C-5 midspan"
+    - physical: ai2
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: F
+      position: A2
+      location: "slab, 20 ft east of H1, bay C-5 midspan"
+raw:
+  segment_seconds: 10               # a sample can be checked about 10 s after Stop
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+
+setup:                              # field notes; the recording does not read this
+  name: hammer_near_far
+  modules:                          # every module in the chassis, used here or not
+  - {device: cDAQ2Mod1, model: NI-9234, index: 1}
+  - {device: cDAQ2Mod2, model: NI-9234, index: 2}
+  - {device: cDAQ2Mod3, model: NI-9237, index: 3}
+  points:
+  - {name: H1, kind: hammer, where: "bay C-4 midspan, chalk cross", note: "medium tip"}
+  - {name: A1, kind: accelerometer, where: "1 ft north of H1", note: "x toward north"}
+  - {name: A2, kind: accelerometer, where: "bay C-5 midspan, 20 ft east of H1", note: "x toward north"}
+  notes: "Example. Sensor x axes point north; z is up."
+  unused:                           # on file with its numbers, not recorded in this setup
+  - label: P
+    kind: plate
+    model: heel-drop plate
+    sn: ''
+    position: ''
+    location: ''
+    channels:
+    - device: cDAQ2Mod3
+      physical: ai0
+      unit: lbf
+      bridge: {config: full, excitation_v: 2.5, nominal_ohm: 350,
+               rated_output_mv_per_v: -2.1461, zero_mv_per_v: -0.0511, capacity: 1000}

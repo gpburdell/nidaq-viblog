@@ -26,7 +26,8 @@ def test_shared_commands_delegate_to_viblog(monkeypatch, command):
 def test_shared_commands_match_viblog_cli():
     """Every viblog command is passed through, except the ones that only make
     sense for the wireless kit: run and init-config (its own here), and compare
-    (a session against a SensorConnect export) and battery (the nodes' batteries)."""
+    (a session against a SensorConnect export) and battery (the nodes' batteries).
+    serve is viblog's service with the setup form added (test_setups.py)."""
     import argparse
 
     from viblog import cli as vcli
@@ -46,7 +47,7 @@ def test_shared_commands_match_viblog_cli():
             vcli.main(["--help"])
     finally:
         argparse.ArgumentParser.parse_args = real
-    assert captured["cmds"] - {"run", "init-config", "compare", "battery"} == set(cli.SHARED_COMMANDS)
+    assert captured["cmds"] - {"run", "init-config", "compare", "battery", "serve"} == set(cli.SHARED_COMMANDS)
 
 
 def test_init_config_template_loads(tmp_path):

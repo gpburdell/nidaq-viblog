@@ -1,0 +1,125 @@
+# Example setup: heel drops on the instrumented plate, the same two triaxials.
+# The plate is on the bridge module (NI 9237); the hammer stays on file, unused.
+# Copy to setups/<name>.yaml and check:  uv run nidaq-viblog check-setup setups/<name>.yaml
+
+site: lab_a
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120                     # the rate proven with the NI 9237 in the same task
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1
+    index: 1
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1022.5281}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: N
+      position: A1
+      location: "slab, 1 ft north of the plate at D1"
+    - physical: ai1
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 939.7713}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: N
+      position: A1
+      location: "slab, 1 ft north of the plate at D1"
+    - physical: ai2
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1083.3009}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: N
+      position: A1
+      location: "slab, 1 ft north of the plate at D1"
+  - device: cDAQ2Mod2
+    index: 2
+    channels:
+    - physical: ai0
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1000}
+      iepe: true
+      coupling: ac
+      axis: x
+      group: F
+      position: A2
+      location: "slab, 20 ft east of D1"
+    - physical: ai1
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1000}
+      iepe: true
+      coupling: ac
+      axis: y
+      group: F
+      position: A2
+      location: "slab, 20 ft east of D1"
+    - physical: ai2
+      sensor: {model: triaxial IEPE, sn: '', sensitivity_mv_per_g: 1000}
+      iepe: true
+      coupling: ac
+      axis: z
+      group: F
+      position: A2
+      location: "slab, 20 ft east of D1"
+  - device: cDAQ2Mod3               # NI 9237, slot 3
+    index: 3
+    model: NI-9237                  # must be said: the default is NI-9234
+    channels:
+    - physical: ai0
+      quantity: force
+      unit: lbf
+      sensor: {model: heel-drop plate, sn: ''}
+      iepe: false
+      bridge:
+        config: full
+        excitation_v: 2.5           # do not raise: approved at 2.5 V for this plate
+        nominal_ohm: 350
+        rated_output_mv_per_v: -2.1461   # mV/V from no load to `capacity`; negative: the
+                                         # reading falls under load
+        zero_mv_per_v: -0.0511      # the reading of the empty plate, taken off
+        capacity: 1000              # lbf
+      group: P
+      position: D1
+      location: "plate centred on the chalk cross at bay C-4 midspan"
+raw:
+  segment_seconds: 10
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities: [accel, vel]
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+
+setup:
+  name: plate_near_far
+  modules:
+  - {device: cDAQ2Mod1, model: NI-9234, index: 1}
+  - {device: cDAQ2Mod2, model: NI-9234, index: 2}
+  - {device: cDAQ2Mod3, model: NI-9237, index: 3}
+  points:
+  - {name: D1, kind: heel drop, where: "bay C-4 midspan, chalk cross", note: ""}
+  - {name: A1, kind: accelerometer, where: "1 ft north of D1", note: ""}
+  - {name: A2, kind: accelerometer, where: "20 ft east of D1", note: ""}
+  notes: "Example. The person stands on the plate for the whole sample."
+  unused:
+  - label: H
+    kind: hammer
+    model: PCB 086D50
+    sn: ''
+    position: ''
+    location: ''
+    channels:
+    - {device: cDAQ2Mod1, physical: ai3, sensitivity: 1, unit: lbf}

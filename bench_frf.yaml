@@ -31,20 +31,20 @@ nidaq:
     - device: cDAQ2Mod1           # NI 9234 sn 22017923
       channels:
         - physical: ai0
-          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}   # nominal
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1022.5281}   # as given by the owner, 2026-12-15
           iepe: true
           coupling: ac
           axis: x
           group: N
           position: ""
         - physical: ai1
-          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 939.7713}
           iepe: true
           coupling: ac
           axis: y
           group: N
         - physical: ai2
-          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1000}
+          sensor: {model: "triaxial IEPE", sn: "", sensitivity_mv_per_g: 1083.3009}
           iepe: true
           coupling: ac
           axis: z

@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>viblog — setup</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#ffffff; --ink:#1c2430; --mut:#6b7684; --line:#e3e7ee;
+          --ok:#1c9e51; --warn:#d99114; --bad:#cf3535; --acc:#2563c9; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:14px; padding:10px 18px;
+           background:var(--card); border-bottom:1px solid var(--line);
+           position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.3px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--mut); flex:none; }
+  .dot.on { background:var(--ok); }
+  #run { color:var(--mut); font-size:12.5px; }
+  nav { margin-left:auto; display:flex; gap:6px; }
+  button, nav a { border:1px solid var(--line); background:var(--card); color:var(--ink);
+           padding:5px 14px; border-radius:6px; cursor:pointer; font:inherit; font-size:13px;
+           text-decoration:none; }
+  nav a.active, button.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.small { padding:2px 8px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:default; }
+  main { padding:14px 18px; max-width:1500px; margin:0 auto; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px;
+           padding:12px 16px; margin-bottom:14px; }
+  .panel h2 { font-size:14px; margin:0 0 10px; }
+  .panel h2 small { font-weight:400; color:var(--mut); margin-left:8px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:flex-end; margin-bottom:10px; }
+  .f { display:flex; flex-direction:column; gap:2px; }
+  .f > span, th { color:var(--mut); font-size:12px; font-weight:600; text-align:left; }
+  input, select, textarea { padding:4px 6px; border:1px solid var(--line); border-radius:5px;
+           background:#fff; font:inherit; font-size:13px; color:var(--ink); }
+  input:focus, select:focus, textarea:focus { outline:2px solid #bcd3f5; border-color:var(--acc); }
+  input.w1 { width:60px; } input.w2 { width:100px; } input.w3 { width:150px; }
+  input.w4 { width:230px; } input.wide { width:100%; min-width:180px; }
+  textarea { width:100%; min-height:70px; resize:vertical; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { padding:5px 8px 5px 0; vertical-align:top; }
+  tr.sensor > td { border-top:1px solid var(--line); padding-top:8px; padding-bottom:8px; }
+  tr.sensor.off { opacity:.55; }
+  table.ch td { padding:2px 6px 2px 0; border:0; }
+  table.ch { width:auto; }
+  .scroll { overflow-x:auto; }
+  .scroll > table { min-width:1150px; }
+  .moved { background:#fff6e2; }
+  .mut { color:var(--mut); font-size:12.5px; }
+  .hint { color:var(--mut); font-size:12.5px; margin:0 0 10px; max-width:1000px; }
+  .msg { border-radius:6px; padding:8px 12px; margin:8px 0; font-size:13px; }
+  .msg.bad { background:#fdecec; border:1px solid #f3b9b9; }
+  .msg.warn { background:#fff6e2; border:1px solid #efd592; }
+  .msg.ok { background:#e9f7ee; border:1px solid #abdcbd; }
+  .msg ul { margin:4px 0 0; padding-left:20px; }
+  .st-same { color:var(--ok); font-weight:600; }
+  .st-different, .st-missing, .st-only { color:var(--bad); font-weight:600; }
+  code { background:#eef1f5; padding:2px 6px; border-radius:4px; font-size:12.5px;
+         font-family:Consolas, monospace; }
+  table.res td, table.res th { border-top:1px solid var(--line); padding:4px 14px 4px 0; }
+  #dirty { color:var(--warn); font-size:12.5px; }
+  details pre { background:#eef1f5; padding:10px; border-radius:6px; overflow:auto;
+                font-size:12px; max-height:420px; }
+  @media print { header nav, button, #listPanel, #actions { display:none !important; }
+                 .panel { border:0; padding:0; } body { background:#fff; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>viblog</h1>
+  <span class="dot" id="runDot"></span><span id="run">looking for a recording…</span>
+  <nav>
+    <a href="/">Live</a>
+    <a href="/setup" class="active">Setup</a>
+    <a href="/impact">Impact test</a>
+  </nav>
+</header>
+<main>
+
+<div class="panel" id="listPanel">
+  <h2>Setups <small id="folder"></small></h2>
+  <div class="row">
+    <label class="f"><span>Saved setups, and the presets to start one from</span>
+      <select id="pick" style="min-width:420px"></select></label>
+    <button id="open">Open</button>
+    <button id="new">New, empty</button>
+    <span id="dirty"></span>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>This setup <small>one file per arrangement of sensors; the recording is started with it</small></h2>
+  <div class="row">
+    <label class="f"><span>Setup name (the file name)</span><input id="name" class="w4" placeholder="lab_a_setup1"></label>
+    <label class="f"><span>Site or job (names the session folders)</span><input id="site" class="w4"></label>
+    <label class="f"><span>Sample rate</span><select id="rate"></select></label>
+    <label class="f"><span>Settle, s</span><input id="settle" class="w1" type="number" min="0" step="1"></label>
+  </div>
+  <div class="row">
+    <label class="f"><span>Chassis</span><input id="chassis" class="w2"></label>
+    <div class="f"><span>Modules</span><div id="modules" class="row" style="margin:0"></div></div>
+    <button id="readHw">Read the chassis</button>
+    <button id="addModule" class="small">+ module</button>
+  </div>
+  <div class="mut" id="hwInfo"></div>
+</div>
+
+<div class="panel">
+  <h2>Sensors <small>what is on each input, from the calibration sheets</small></h2>
+  <p class="hint">One row per sensor. Sensitivity is mV per g for an accelerometer and mV per lbf (or N) for
+    the hammer. A sensor not ticked "in use" stays on file with its numbers and is left out of the recording:
+    untick the one you take off and tick the one you put on.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>In use</th><th>Label</th><th>Kind</th><th>Model</th><th>Serial no.</th>
+      <th>Inputs and sensitivity</th><th>At point</th><th>Where it is (field note)</th><th></th></tr></thead>
+    <tbody id="sensors"></tbody>
+  </table></div>
+  <div class="row" style="margin-top:10px">
+    <button data-add="triaxial">+ Triaxial accelerometer</button>
+    <button data-add="single">+ Single-axis accelerometer</button>
+    <button data-add="hammer">+ Hammer</button>
+    <button data-add="plate">+ Heel-drop plate</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Field notes <small>where the accelerometers, the hammer hits and the heel drops are</small></h2>
+  <p class="hint">Name every point as it is marked on the floor, and say where it is well enough to find it
+    again (grid lines, distances, what it stands on). A sample is named after the point it was made at; the
+    last column is the name to type on the live page.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Point</th><th>What is done there</th><th>Where it is</th><th>Note</th>
+      <th>Sample name</th><th></th></tr></thead>
+    <tbody id="points"></tbody>
+  </table></div>
+  <div class="row" style="margin-top:10px"><button id="addPoint">+ Point</button></div>
+  <label class="f"><span>General notes (floor, finishes, what was running, who was there)</span>
+    <textarea id="notes"></textarea></label>
+</div>
+
+<div class="panel" id="actions">
+  <h2>Save and confirm</h2>
+  <div class="row">
+    <button id="check">Check</button>
+    <button id="save" class="main">Save</button>
+    <button id="confirm">Confirm against the chassis and the recording</button>
+  </div>
+  <div id="result"></div>
+</div>
+
+</main>
+<datalist id="pointNames"></datalist>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const RATES = [2560, 5120, 10240, 12800, 25600, 51200];
+let doc = null;            // the setup being edited
+let lists = null;          // /api/setup/list
+let openedName = "";       // the saved setup this document was opened from
+let dirty = false;
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e[k] = v;
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid);
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+function touched() { dirty = true; $("dirty").textContent = "not saved"; }
+function clean() { dirty = false; $("dirty").textContent = ""; }
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---------------- an input bound to a value of the document ---------------- */
+
+function field(obj, key, opts = {}) {
+  const e = h("input", { class: opts.cls || "w2", placeholder: opts.placeholder || null,
+                         type: opts.number ? "number" : "text", step: opts.number ? "any" : null,
+                         list: opts.list || null, title: opts.title || null });
+  e.value = obj[key] == null ? "" : obj[key];
+  e.oninput = () => {
+    obj[key] = opts.number ? (e.value === "" ? null : Number(e.value)) : e.value;
+    touched(); if (opts.after) opts.after();
+  };
+  return e;
+}
+function choice(obj, key, options, after) {
+  const e = h("select", {}, options.map(([v, t]) => h("option", { value: v }, t)));
+  if (!options.some(([v]) => v === String(obj[key] ?? "")))
+    e.append(h("option", { value: obj[key] ?? "" }, String(obj[key] ?? "") + " (not listed)"));
+  e.value = obj[key] ?? "";
+  e.onchange = () => { obj[key] = e.value; touched(); if (after) after(); };
+  return e;
+}
+
+/* ---------------- header fields and modules ---------------- */
+
+function renderHead() {
+  $("name").value = doc.name || "";
+  $("site").value = doc.site || "";
+  $("chassis").value = doc.chassis || "";
+  $("settle").value = doc.settle_s ?? "";
+  const rates = RATES.includes(Number(doc.rate_hz)) ? RATES : RATES.concat([Number(doc.rate_hz)]);
+  $("rate").replaceChildren(...rates.map((r) => h("option", { value: r }, `${r} S/s`)));
+  $("rate").value = doc.rate_hz;
+  renderModules();
+}
+$("name").oninput = () => { doc.name = $("name").value.trim(); touched(); };
+$("site").oninput = () => { doc.site = $("site").value.trim(); touched(); };
+$("chassis").oninput = () => { doc.chassis = $("chassis").value.trim(); touched(); };
+$("settle").oninput = () => { doc.settle_s = Number($("settle").value); touched(); };
+$("rate").onchange = () => { doc.rate_hz = Number($("rate").value); touched(); };
+
+function renderModules() {
+  $("modules").replaceChildren(...doc.modules.map((m, i) => h("span", { class: "row", style: "margin:0; gap:4px" },
+    field(m, "device", { cls: "w2", placeholder: "cDAQ1Mod1", after: () => renderSensors() }),
+    choice(m, "model", [["NI-9234", "NI-9234 (IEPE)"], ["NI-9237", "NI-9237 (bridge)"]], renderSensors),
+    h("button", { class: "small", title: "take this module off the list",
+                  onclick: () => { doc.modules.splice(i, 1); touched(); renderModules(); renderSensors(); } }, "×"))));
+  if (!doc.modules.length) $("modules").append(h("span", { class: "mut" }, "none yet"));
+}
+$("addModule").onclick = () => {
+  const n = doc.modules.length + 1;
+  doc.modules.push({ device: `${doc.chassis || "cDAQ1"}Mod${n}`, model: "NI-9234", index: n });
+  touched(); renderModules(); renderSensors();
+};
+$("readHw").onclick = async () => {
+  $("hwInfo").textContent = "asking NI-DAQmx…";
+  let hw;
+  try { hw = await api("/api/setup/hardware?chassis=" + encodeURIComponent(doc.chassis || "")); }
+  catch (e) { $("hwInfo").textContent = String(e); return; }
+  if (!hw.ok) { $("hwInfo").textContent = "NI-DAQmx could not be asked: " + hw.error; return; }
+  if (!hw.modules.length) { $("hwInfo").textContent = "no chassis with modules was found (is it plugged in and powered?)"; return; }
+  doc.chassis = hw.chassis;
+  doc.modules = hw.modules.map((m) => ({ device: m.device, model: m.model, index: m.index }));
+  $("hwInfo").textContent = `found ${hw.chassis}: ` + hw.modules.map((m) =>
+    `${m.device} ${m.model} sn ${m.serial}`).join(" · ") +
+    (hw.chassis_found.length > 1 ? ` — other chassis: ${hw.chassis_found.filter((c) => c !== hw.chassis).join(", ")}` : "");
+  touched(); renderHead(); renderSensors();
+};
+
+/* ---------------- sensors ---------------- */
+
+function inputOptions() {
+  const out = [["", "choose…"]];
+  for (const m of doc.modules) {
+    const short = (m.device.match(/Mod\d+$/) || [m.device])[0];
+    for (let i = 0; i < 4; i++) out.push([`${m.device}/ai${i}`, `${short} ai${i}` + (m.model === "NI-9237" ? " (bridge)" : "")]);
+  }
+  return out;
+}
+function inputSelect(ch) {
+  const proxy = { v: ch.device && ch.physical ? `${ch.device}/${ch.physical}` : "" };
+  return choice(proxy, "v", inputOptions(), () => {
+    const [device, physical] = proxy.v.split("/");
+    ch.device = device || ""; ch.physical = physical || "";
+  });
+}
+const KIND_TEXT = { accelerometer: "accelerometer", hammer: "hammer (IEPE force)",
+                    plate: "heel-drop plate (bridge)", voltage: "voltage" };
+const BRIDGE_FIELDS = [["excitation_v", "excitation, V"], ["nominal_ohm", "bridge, ohm"],
+  ["rated_output_mv_per_v", "mV/V at capacity"], ["zero_mv_per_v", "mV/V empty"], ["capacity", "capacity"]];
+
+function channelRows(s) {
+  const rows = [];
+  s.channels.forEach((ch, i) => {
+    const cells = [];
+    if (s.kind === "accelerometer")
+      cells.push(h("td", {}, choice(ch, "axis", [["", "axis…"], ["x", "X"], ["y", "Y"], ["z", "Z"]])));
+    cells.push(h("td", {}, inputSelect(ch)));
+    if (s.kind === "accelerometer" || s.kind === "hammer") {
+      cells.push(h("td", {}, field(ch, "sensitivity", { number: true, cls: "w2", placeholder: "mV per unit" })));
+      cells.push(h("td", { class: "mut" }, s.kind === "accelerometer" ? "mV/g"
+        : h("span", {}, "mV per ", choice(ch, "unit", [["lbf", "lbf"], ["N", "N"]]))));
+    }
+    if (s.kind === "accelerometer" && s.channels.length > 1)
+      cells.push(h("td", {}, h("button", { class: "small", title: "take this channel off",
+        onclick: () => { s.channels.splice(i, 1); touched(); renderSensors(); } }, "×")));
+    rows.push(h("tr", {}, cells));
+    if (s.kind === "plate") {
+      ch.bridge = ch.bridge || { ...lists.default_bridge };
+      rows.push(h("tr", {}, h("td", { colspan: 4 }, h("div", { class: "row", style: "margin:4px 0 0; gap:6px 10px" },
+        BRIDGE_FIELDS.map(([k, t]) => h("label", { class: "f" }, h("span", {}, t),
+          field(ch.bridge, k, { number: true, cls: "w2" }))),
+        h("label", { class: "f" }, h("span", {}, "force in"), choice(ch, "unit", [["lbf", "lbf"], ["N", "N"]]))))));
+    }
+  });
+  if (s.kind === "accelerometer" && s.channels.length < 3)
+    rows.push(h("tr", {}, h("td", { colspan: 4 }, h("button", { class: "small",
+      onclick: () => { s.channels.push(newChannel(s.kind)); touched(); renderSensors(); } }, "+ axis"))));
+  return h("table", { class: "ch" }, rows);
+}
+function newChannel(kind, axis) {
+  return { device: "", physical: "", axis: axis || "", sensitivity: null,
+           unit: kind === "accelerometer" ? "g" : kind === "voltage" ? "V" : "lbf",
+           iepe: kind === "accelerometer" || kind === "hammer", coupling: "ac" };
+}
+function renderSensors() {
+  $("sensors").replaceChildren(...doc.sensors.map((s, i) => {
+    const use = h("input", { type: "checkbox" });
+    const fixed = s.kind === "accelerometer" || s.kind === "voltage";
+    use.checked = s.use !== false;
+    use.onchange = () => { s.use = use.checked; touched(); renderSensors(); };
+    return h("tr", { class: "sensor" + (s.use === false ? " off" : "") },
+      h("td", {}, use),
+      h("td", {}, field(s, "label", { cls: "w1", placeholder: "N" })),
+      h("td", { class: "mut" }, KIND_TEXT[s.kind] || s.kind),
+      h("td", {}, field(s, "model", { cls: "w3", placeholder: fixed ? "PCB 356B18" : s.kind === "hammer" ? "PCB 086D50" : "" })),
+      h("td", {}, field(s, "sn", { cls: "w2" })),
+      h("td", {}, channelRows(s)),
+      h("td", {}, field(s, "position", { cls: "w2", list: "pointNames", placeholder: fixed ? "A1" : "" })),
+      h("td", {}, field(s, "location", { cls: "wide", placeholder: fixed ? "slab on grade, 2 ft east of grid C-4"
+        : "it moves: list its points under Field notes" })),
+      h("td", {}, h("button", { class: "small", title: "delete this sensor from the setup",
+        onclick: () => {
+          if (!confirm(`Delete sensor ${s.label || "#" + (i + 1)} (${s.model || s.kind}) from this setup? ` +
+                       "To keep its numbers on file, untick 'in use' instead.")) return;
+          doc.sensors.splice(i, 1); touched(); renderSensors();
+        } }, "delete")));
+  }));
+  if (!doc.sensors.length)
+    $("sensors").append(h("tr", {}, h("td", { colspan: 9, class: "mut" }, "no sensor yet: add them below")));
+}
+document.querySelectorAll("[data-add]").forEach((b) => b.onclick = () => {
+  const what = b.dataset.add;
+  const kind = what === "hammer" || what === "plate" ? what : "accelerometer";
+  const s = { label: "", kind, model: "", sn: "", use: true, position: "", location: "",
+              channels: what === "triaxial" ? ["x", "y", "z"].map((a) => newChannel(kind, a))
+                                             : [newChannel(kind, what === "single" ? "z" : "")] };
+  if (kind === "plate") s.channels[0].bridge = { ...lists.default_bridge };
+  doc.sensors.push(s); touched(); renderSensors();
+});
+
+/* ---------------- field notes ---------------- */
+
+function sampleName(p) {
+  const n = (p.name || "").trim();
+  if (!n) return "";
+  return p.kind === "hammer" ? `impact: <tip> @ ${n}` : p.kind === "heel drop" ? `plate: @ ${n}` : "";
+}
+function renderPoints() {
+  $("points").replaceChildren(...doc.points.map((p, i) => {
+    const hint = h("td", {}, h("code", {}, sampleName(p)));
+    const again = () => { hint.firstChild.textContent = sampleName(p); hint.firstChild.style.display = sampleName(p) ? "" : "none"; pointNames(); };
+    const row = h("tr", { class: "sensor" },
+      h("td", {}, field(p, "name", { cls: "w2", placeholder: "H1", after: again })),
+      h("td", {}, choice(p, "kind", lists.point_kinds.map((k) => [k, k === "hammer" ? "hammer hits"
+        : k === "heel drop" ? "heel drops" : k]), again)),
+      h("td", {}, field(p, "where", { cls: "wide", placeholder: "midspan of bay C-D / 3-4, 6 ft from the north wall" })),
+      h("td", {}, field(p, "note", { cls: "wide" })),
+      hint,
+      h("td", {}, h("button", { class: "small", onclick: () => { doc.points.splice(i, 1); touched(); renderPoints(); } }, "delete")));
+    again();
+    return row;
+  }));
+  if (!doc.points.length)
+    $("points").append(h("tr", {}, h("td", { colspan: 6, class: "mut" }, "no point yet")));
+  pointNames();
+}
+function pointNames() {
+  $("pointNames").replaceChildren(...doc.points.filter((p) => p.name).map((p) => h("option", { value: p.name })));
+}
+$("addPoint").onclick = () => { doc.points.push({ name: "", kind: "hammer", where: "", note: "" }); touched(); renderPoints(); };
+$("notes").oninput = () => { doc.notes = $("notes").value; touched(); };
+
+/* ---------------- open, save, confirm ---------------- */
+
+function render() { renderHead(); renderSensors(); renderPoints(); $("notes").value = doc.notes || ""; }
+
+async function loadList(select) {
+  lists = await api("/api/setup/list");
+  $("folder").textContent = `kept in ${lists.folder}`;
+  const groups = [];
+  if (lists.setups.length) groups.push(h("optgroup", { label: "Saved setups" }, lists.setups.map((s) =>
+    h("option", { value: "s:" + s.name }, `${s.name} — ${s.error ? "cannot be read: " + s.error
+      : (s.sensors || []).map((x) => `${x.label} ${x.model}${x.sn ? " sn " + x.sn : ""}`.trim()).join(", ")}  (saved ${s.saved})`))));
+  if (lists.presets.length) groups.push(h("optgroup", { label: "Presets (opened as a start; saved under a name of your own)" },
+    lists.presets.map((s) => h("option", { value: "p:" + s.name }, `${s.name}.yaml`))));
+  $("pick").replaceChildren(...groups);
+  if (select) $("pick").value = select;
+  showRun(lists.running);
+}
+function showRun(r) {
+  $("runDot").className = "dot" + (r.running ? " on" : "");
+  $("run").textContent = r.running ? `recording: ${r.session}, started with ${r.config_file}` : r.text;
+}
+async function openSetup(value) {
+  if (dirty && !confirm("The setup on the form is not saved. Open another and lose the changes?")) return;
+  const preset = value.startsWith("p:");
+  const r = await api(`/api/setup/open?name=${encodeURIComponent(value.slice(2))}&preset=${preset}`);
+  if (!r.ok) { say([["bad", "Could not open it", [r.error]]]); return; }
+  doc = r.doc;
+  openedName = preset ? "" : doc.name;
+  render(); clean(); $("result").replaceChildren();
+  if (preset) say([["warn", `Opened the preset ${doc.name}.yaml as a start. Give the setup a name of its own; ` +
+                             "Save writes it to the setups folder and leaves the preset as it is.", []]]);
+}
+$("open").onclick = () => { if ($("pick").value) openSetup($("pick").value); };
+$("new").onclick = async () => {
+  if (dirty && !confirm("The setup on the form is not saved. Start an empty one and lose the changes?")) return;
+  doc = (await api("/api/setup/open")).doc; openedName = "";
+  render(); clean(); $("result").replaceChildren();
+};
+
+let levelTimer = null;
+function say(blocks) {
+  clearInterval(levelTimer);
+  $("result").replaceChildren(...blocks.map(([cls, title, items, extra]) =>
+    h("div", { class: "msg " + cls }, h("b", {}, title),
+      items && items.length ? h("ul", {}, items.map((t) => h("li", {}, t))) : null, extra || null)));
+}
+function findings(r) {
+  const out = [];
+  if (r.errors && r.errors.length) out.push(["bad", "To put right before this setup can be used", r.errors]);
+  if (r.warnings && r.warnings.length) out.push(["warn", "To look at again", r.warnings]);
+  return out;
+}
+$("check").onclick = async () => {
+  const r = await api("/api/setup/check", { doc });
+  const blocks = findings(r);
+  if (r.ok) blocks.unshift(["ok", "The setup can be run.", [],
+    h("details", {}, h("summary", {}, "the file as it will be written"), h("pre", {}, r.yaml))]);
+  say(blocks);
+};
+$("save").onclick = async () => {
+  let r = await api("/api/setup/save", { doc, overwrite: doc.name === openedName });
+  if (!r.ok && r.exists) {
+    if (!confirm(`A setup named ${doc.name} is already saved. Replace it?`)) return;
+    r = await api("/api/setup/save", { doc, overwrite: true });
+  }
+  const blocks = findings(r);
+  if (r.ok) {
+    openedName = doc.name; clean();
+    const cmd = h("code", {}, r.command);
+    blocks.unshift(["ok", `Saved as ${r.file}`, r.note ? [r.note] : [],
+      h("div", { style: "margin-top:6px" }, "Start the recording with it, in the window the run is started from: ", cmd, " ",
+        h("button", { class: "small", onclick: () => navigator.clipboard.writeText(r.command) }, "copy"),
+        h("div", { class: "mut", style: "margin-top:4px" },
+          "Only one recording can hold the chassis: stop the one that is running first (Ctrl+C in its window). " +
+          "Then press Confirm here to see that the recording uses this setup."))]);
+    await loadList("s:" + doc.name);
+  }
+  say(blocks);
+};
+
+// The signal of each recorded channel, from the live page's own request. A row
+// is marked when its swing is well above the quietest it has shown.
+const quiet = {};
+const sig3 = (v) => (v === 0 ? "0" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3));
+async function watchLevels(rows) {
+  for (const node of new Set(rows.map((x) => x.node))) {
+    let d;
+    try { d = await api(`/api/live/raw?node=${node}&seconds=2`); } catch { continue; }
+    for (const x of rows.filter((r) => r.node === node)) {
+      const tr = $(`lv_${x.node}_${x.channel}`);
+      const c = d.ok && d.channels ? d.channels[x.channel] : null;
+      if (!tr) continue;
+      const cell = tr.querySelector(".lv");
+      if (!c || !c.max || !c.max.length) { cell.textContent = d.ok ? "no samples" : "not reachable"; continue; }
+      const swing = (Math.max(...c.max) - Math.min(...c.min)) / 2;
+      const key = `${x.node}_${x.channel}`;
+      quiet[key] = Math.min(quiet[key] ?? swing, swing);
+      const moved = swing > 5 * quiet[key] && swing > 0;
+      cell.textContent = `± ${sig3(swing)} ${x.unit}` + (x.dc ? `, load ${sig3(c.mean)} ${x.unit}` : "") +
+                         (moved ? "  ◀ answering" : "");
+      tr.classList.toggle("moved", moved);
+    }
+  }
+}
+function stateCell(state, text) {
+  const cls = state === "same" ? "st-same" : state.startsWith("only") ? "st-only" : "st-" + state;
+  return h("td", { class: cls }, text);
+}
+$("confirm").onclick = async () => {
+  say([["warn", "asking the chassis and the recording…", []]]);
+  const r = await api("/api/setup/confirm", { doc });
+  if (!r.ok) { say([["bad", "The check itself failed", [r.error]]]); return; }
+  const blocks = findings(r.check);
+  if (dirty) blocks.push(["warn", "The form has changes that are not saved: this compares what is on the form, " +
+                                  "not the saved file.", []]);
+  const hw = r.hardware;
+  blocks.push([hw.ok ? "ok" : "bad", "Chassis: " + hw.text, [], hw.rows.length ? h("table", { class: "res" },
+    h("tr", {}, h("th", {}, "module"), h("th", {}, "setup says"), h("th", {}, "found"), h("th", {}, "")),
+    hw.rows.map((x) => h("tr", {}, h("td", {}, x.device), h("td", {}, x.setup), h("td", {}, x.found),
+      stateCell(x.state, x.state === "same" ? "OK" : x.state === "missing" ? "MISSING" : "DIFFERENT")))) : null]);
+  const run = r.running;
+  if (!run.running) blocks.push(["warn", "Recording: " + run.text, []]);
+  else {
+    const lines = [`session ${run.session}, started ${run.started} with ${run.config_file}`];
+    if (!run.same_file) lines.push("that is not this setup's file" + (run.same ? ", but its channels are the same" : ""));
+    if (run.rate && !run.rate.same) lines.push(`sample rate: setup ${run.rate.setup}, recording ${run.rate.running.join(", ")}`);
+    const live = run.rows.filter((x) => x.node != null);
+    blocks.push([run.same ? "ok" : "bad", "Recording: " + run.text, lines, run.rows && run.rows.length ? h("div", {},
+      h("table", { class: "res" },
+        h("tr", {}, h("th", {}, "input"), h("th", {}, "sensor"), h("th", {}, ""), h("th", {}, ""),
+          h("th", {}, "signal now (last 2 s)")),
+        run.rows.map((x) => h("tr", { id: x.node != null ? `lv_${x.node}_${x.channel}` : null },
+          h("td", {}, x.input), h("td", {}, x.sensor),
+          stateCell(x.state, x.state === "same" ? "OK" : "DIFFERENT"), h("td", {}, x.text),
+          h("td", { class: "lv" }, "")))),
+      live.length ? h("div", { class: "mut", style: "margin-top:6px" },
+        "Tap each sensor (or step on the plate) and watch for its row to answer: that shows the cable " +
+        "is on the input the setup says. The signal is the swing over the last 2 s; the plate also shows the load on it.") : null) : null]);
+    say(blocks);
+    if (live.length) { watchLevels(live); levelTimer = setInterval(() => watchLevels(live), 1500); }
+    loadList($("pick").value).catch(() => {});
+    return;
+  }
+  say(blocks);
+  loadList($("pick").value).catch(() => {});
+};
+
+(async () => {
+  await loadList();
+  // open what the recording was started with, if it is a saved setup; else an empty form
+  const run = lists.running;
+  const stem = run.running ? run.config_file.replace(/\\/g, "/").split("/").pop().replace(/\.ya?ml$/, "") : "";
+  const inSetups = run.running && /(^|[\\/])setups[\\/][^\\/]+$/.test(run.config_file) && lists.setups.some((s) => s.name === stem);
+  if (inSetups) { $("pick").value = "s:" + stem; await openSetup("s:" + stem); }
+  else { doc = (await api("/api/setup/open")).doc; render(); clean(); }
+  setInterval(() => api("/api/setup/list").then((l) => showRun(l.running)).catch(() => {}), 10000);
+})();
+</script>
+</body>
+</html>

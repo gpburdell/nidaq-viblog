@@ -165,7 +165,7 @@ class _Sample:
 
 
 def _record(peaks, *, response_gain=1e-4, response_range=0.5, force_range=5102.0,
-            spacing_s=5.0, double_at=None):
+            spacing_s=5.0, double_at=None, damping=0.05):
     """A hammer record: a 3 ms pulse per peak, a floor of 40 Hz answering it."""
     n = int((len(peaks) * spacing_s + 1.0) * FS)
     t = np.arange(n) / FS
@@ -178,7 +178,7 @@ def _record(peaks, *, response_gain=1e-4, response_range=0.5, force_range=5102.0
             on = (dt >= 0) & (dt < 0.003)
             force[on] += p * np.sin(np.pi * dt[on] / 0.003)
             ring = dt >= 0
-            resp[ring] += (response_gain * p * np.exp(-0.05 * 2 * np.pi * 40 * dt[ring])
+            resp[ring] += (response_gain * p * np.exp(-damping * 2 * np.pi * 40 * dt[ring])
                            * np.sin(2 * np.pi * 40 * dt[ring]))
     np.clip(force, -force_range, force_range, out=force)
     np.clip(resp, -response_range, response_range, out=resp)
@@ -194,6 +194,64 @@ def test_clean_hits_are_all_accepted() -> None:
     r = impacts.check(_Sample, _record([900, 1100, 1000, 950]), FS, target=4)
     assert r["accepted"] == 4 and r["verdict"].startswith("ENOUGH")
     assert all(h["used"] and not h["why_not"] for h in r["hits"])
+
+
+def test_the_frf_gives_the_floors_frequency_and_damping() -> None:
+    """A floor of 40 Hz with 5 % damping: found at 40 Hz, and its half-power
+    width (4 Hz, sixteen lines) gives the damping."""
+    r = impacts.check(_Sample, _record([900, 1100, 1000, 950]), FS, target=4)
+    (mode,) = r["responses"][0]["modes"]
+    assert mode["f_hz"] == pytest.approx(40.0, abs=0.5)
+    assert mode["damping"] == pytest.approx(0.05, rel=0.25) and mode["coherence"] > 0.95
+    assert "40.00 Hz" in impacts.text(r) or "Hz (" in impacts.text(r)
+    # the curves a page draws stop at fmax and carry one pulse per hit
+    r = impacts.check(_Sample, _record([900, 1100, 1000, 950]), FS, target=4, fmax=200)
+    c = impacts.curves(r)
+    assert c["f_hz"][0] >= 4.0 and c["f_hz"][-1] <= 200.0 and len(c["pulses"]) == 4
+    z = c["responses"]["F-z"]
+    assert z["unit"] == "g/lbf" and len(z["magnitude"]) == len(c["f_hz"]) == len(z["coherence"])
+    assert c["f_hz"][int(np.argmax(z["magnitude"]))] == pytest.approx(40.0, abs=0.5)
+
+
+def test_a_mode_narrower_than_the_lines_gets_a_bound_not_a_damping() -> None:
+    """0.2 % at 40 Hz is 0.16 Hz wide; the lines of a 4 s block are 0.25 Hz
+    apart. The width cannot be read: say what the damping is less than."""
+    r = impacts.check(_Sample, _record([900, 1100, 1000, 950], damping=0.002,
+                                       response_gain=2e-5), FS, target=4)
+    mode = min(r["responses"][0]["modes"], key=lambda m: abs(m["f_hz"] - 40.0))
+    assert mode["f_hz"] == pytest.approx(40.0, abs=0.5)
+    assert mode["damping"] is None and mode["damping_below"] == pytest.approx(0.5 / 80.0, abs=1e-4)
+    assert "under 0.6 %" in impacts.text(r)
+
+
+def test_the_impact_page_checks_a_sample_and_hands_back_its_curves(run) -> None:
+    from nidaq_viblog import setup_page
+    session, _ = run
+    client = TestClient(setup_page.create_app(ctl_port=1, sessions_root=session.parent,
+                                              setups_root=session.parent))
+    live = client.get("/").text                    # viblog's page: both links, in new tabs
+    assert 'href="/impact" target="_blank"' in live and 'href="/setup" target="_blank"' in live
+    assert "Referenced impact test" in client.get("/impact").text
+
+    ctx = client.get("/api/impact/context").json()  # no recording: the last session
+    assert ctx["ok"] and not ctx["live"] and ctx["session"] == session.name
+    assert ctx["forces"] == [{"name": "H", "kind": "hammer", "unit": "lbf",
+                              "range": pytest.approx(5102.0, rel=1e-3),
+                              "inputs": [{"node": 1, "channel": "ai3"}]}]
+    assert {"N-z", "F-z"} <= {r["key"] for r in ctx["responses"]}
+    assert [s["id"] for s in ctx["samples"]] == ["s001"]
+
+    d = client.get("/api/impact/result", params={"target": 3, "fmax": 500}).json()
+    assert d["ok"] and d["result"]["verdict"].startswith("ENOUGH")
+    assert d["result"]["test_name"] == "impact: medium @ S"
+    assert d["curves"]["f_hz"][-1] <= 500 and "N-z" in d["curves"]["responses"]
+    near = next(r for r in d["result"]["responses"] if r["channel"] == "N-z")
+    assert any(abs(m["f_hz"] - 31.5) < 1.0 for m in near["modes"])     # the simulated floor
+    assert (session / "impacts" / "s001" / "frf.csv").read_text().startswith("f_hz,")
+    assert "_frf" not in d["result"]
+
+    assert not client.get("/api/impact/result", params={"sample": "s099"}).json()["ok"]
+    assert not client.get("/api/impact/context", params={"session": "../x"}).json()["ok"]
 
 
 def test_a_hit_that_clips_the_force_channel_is_left_out() -> None:

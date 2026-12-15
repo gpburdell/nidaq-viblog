@@ -2,6 +2,8 @@
 
 For a floor's comfort (heel-drop test, then named samples), start from
 `docs/QUICKSTART_FLOOR.md` instead; the Reports section below applies to both.
+For impact tests with the hammer or the heel-drop plate (FRF), start from
+`docs/GETTING_STARTED_FRF.md`.
 
 Run all commands from the repo folder (`C:\Temp\nidaq-viblog-main\nidaq-viblog-main`)
 in PowerShell. First time on a machine: `uv sync` (needs the viblog checkout at

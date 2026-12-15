@@ -41,7 +41,10 @@ orientation.
 
 | Path | Contents |
 |---|---|
-| `docs/GETTING_STARTED.md` | **Start here:** start the monitor on the chassis (sensor table, trigger, viewer), and the reports |
+| `docs/GETTING_STARTED_FRF.md` | **Start here for impact tests:** hammer or heel-drop plate, from the chassis check to the FRF of each set of hits |
+| `docs/WRITING_SETUPS.md` | How to write a setup file (which sensor on which input, field notes), key by key, with the rules, the kit's numbers and examples in `docs/setup_examples/` |
+| `docs/SETUPS.md`, `docs/IMPACT_TEST.md` | The setup form and the impact test page |
+| `docs/GETTING_STARTED.md` | **Start here for monitoring:** start the monitor on the chassis (sensor table, trigger, viewer), and the reports |
 | `docs/QUICKSTART_FLOOR.md` | A floor's comfort: heel-drop test, samples, reports (`floor_human.yaml`) |
 | `docs/ARCHITECTURE.md` | Reuse strategy, wireless→wired concept mapping, NidaqSource design |
 | `docs/WORKPLAN.md` | Phased work plan and status |
@@ -54,13 +57,17 @@ orientation.
 
 ```
 uv sync
-uv run pytest                                # no hardware needed (about 1.5 minutes)
+uv run pytest                                # no hardware needed (about 2.5 minutes)
 
 uv run nidaq-viblog init-config session.yaml # write a commented config template
 uv run nidaq-viblog devices                  # enumerate NI-DAQmx devices
 uv run nidaq-viblog run --config session.yaml --sim-nidaq --duration 10   # no hardware needed
 uv run nidaq-viblog run --config session.yaml                             # live chassis
 uv run nidaq-viblog serve                    # web UI at http://127.0.0.1:8080 (live + sessions)
+                                             # and the setup form at /setup: the sensor table and
+                                             # field notes of each setup (docs/SETUPS.md), and the
+                                             # referenced impact test at /impact: hammer or heel-drop
+                                             # plate, FRF and coherence (docs/IMPACT_TEST.md)
 uv run nidaq-viblog ctl status               # runtime control from a terminal
 uv run nidaq-viblog review                   # interactive HTML review of the latest session
 uv run nidaq-viblog review sessions/<dir>    # ...or any earlier session
@@ -70,6 +77,7 @@ uv run nidaq-viblog samples                  # the samples and heel-drop tests o
 uv run nidaq-viblog heeldrop                 # a heel-drop test's report, written again
 uv run python -m viblog.compare_samples sessions/<dir> s003 s004   # two samples side by side
 uv run nidaq-viblog impacts                  # hit check of the last impact sample (hammer, plate)
+uv run nidaq-viblog check-setup              # check the files in setups/ without the chassis
 ```
 
 Source and path tests (a machine running, hammer or force-plate hits; force
@@ -116,7 +124,13 @@ src/nidaq_viblog/
   config.py        wired YAML → (viblog SessionConfig, NidaqConfig) + validation
   backends.py      ReaderBackend: NidaqmxBackend (real, lazy nidaqmx) + SimBackend
   nidaq_source.py  NidaqSource — viblog SweepSource over one DAQmx task
-  cli.py           run / init-config / devices; serve, ctl, review, report,
+  setups.py        a setup (sensor table + field notes) as the form's document
+                   and as the YAML a run takes; checks; comparison with the
+                   chassis and with the recording that is running
+  setup_page.py    viblog's service with the setup form added (/setup)
+  impact_page.py   the referenced impact test (/impact): starts and stops a
+                   sample, then shows the hit check of impacts.py with its FRF
+  cli.py           run / init-config / devices / serve; ctl, review, report,
                    summary, samples and heeldrop are passed through to viblog
                    unchanged
 ```

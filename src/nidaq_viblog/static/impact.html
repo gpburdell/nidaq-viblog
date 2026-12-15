@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>viblog — impact test</title>
+<script src="/plotly.min.js"></script>
+<style>
+  :root { --bg:#f5f6f8; --card:#ffffff; --ink:#1c2430; --mut:#6b7684; --line:#e3e7ee;
+          --ok:#1c9e51; --warn:#d99114; --bad:#cf3535; --acc:#2563c9; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:14px; padding:10px 18px;
+           background:var(--card); border-bottom:1px solid var(--line);
+           position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.3px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--mut); flex:none; }
+  .dot.on { background:var(--ok); } .dot.rec { background:var(--bad); }
+  #run { color:var(--mut); font-size:12.5px; }
+  nav { margin-left:auto; display:flex; gap:6px; }
+  button, nav a { border:1px solid var(--line); background:var(--card); color:var(--ink);
+           padding:5px 14px; border-radius:6px; cursor:pointer; font:inherit; font-size:13px;
+           text-decoration:none; }
+  nav a.active, button.main { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.stop { background:var(--bad); border-color:var(--bad); color:#fff; }
+  button.small { padding:2px 8px; font-size:12px; }
+  button:disabled { opacity:.45; cursor:default; }
+  main { padding:14px 18px; max-width:1500px; margin:0 auto; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px;
+           padding:12px 16px; margin-bottom:14px; }
+  .panel h2 { font-size:14px; margin:0 0 10px; }
+  .panel h2 small { font-weight:400; color:var(--mut); margin-left:8px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:flex-end; margin-bottom:10px; }
+  .f { display:flex; flex-direction:column; gap:2px; }
+  .f > span, th { color:var(--mut); font-size:12px; font-weight:600; text-align:left; }
+  input, select { padding:4px 6px; border:1px solid var(--line); border-radius:5px;
+           background:#fff; font:inherit; font-size:13px; color:var(--ink); }
+  input.w1 { width:70px; } input.w2 { width:110px; } input.w4 { width:260px; }
+  table { border-collapse:collapse; }
+  td, th { padding:4px 16px 4px 0; border-top:1px solid var(--line); vertical-align:top; }
+  tr:first-child > th { border-top:0; }
+  .hint { color:var(--mut); font-size:12.5px; margin:0 0 10px; max-width:1050px; }
+  .mut { color:var(--mut); font-size:12.5px; }
+  code { background:#eef1f5; padding:2px 6px; border-radius:4px; font-size:12.5px;
+         font-family:Consolas, monospace; }
+  .msg { border-radius:6px; padding:8px 12px; margin:8px 0; font-size:13px; }
+  .msg.bad { background:#fdecec; border:1px solid #f3b9b9; }
+  .msg.warn { background:#fff6e2; border:1px solid #efd592; }
+  .msg.ok { background:#e9f7ee; border:1px solid #abdcbd; }
+  .verdict { font-size:16px; font-weight:600; }
+  .used { color:var(--ok); font-weight:600; } .unused { color:var(--bad); }
+  .plots { display:grid; grid-template-columns:repeat(auto-fit, minmax(520px, 1fr)); gap:10px; }
+  .plotbox { border:1px solid var(--line); border-radius:8px; padding:4px; min-width:0; }
+  #count { font-size:15px; font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>viblog</h1>
+  <span class="dot" id="runDot"></span><span id="run">looking for a recording…</span>
+  <nav>
+    <a href="/">Live</a>
+    <a href="/setup">Setup</a>
+    <a href="/impact" class="active">Impact test</a>
+  </nav>
+</header>
+<main>
+
+<div class="panel">
+  <h2>Referenced impact test <small>hammer or heel-drop plate: the force is measured, so the set gives an FRF</small></h2>
+  <p class="hint">Start a sample, make the hits or heel drops at one point, stop. Leave 5 s between them and keep
+    still after each: the 4 s after every one are analysed. After Stop the hits are checked and the frequency
+    response (acceleration per unit force) of every accelerometer is shown with its coherence. The heel-drop test
+    without a force measurement is on the live page, as before.</p>
+  <div class="row">
+    <label class="f"><span>Session</span><select id="session"></select></label>
+    <label class="f"><span>Force from</span><select id="force"></select></label>
+    <label class="f"><span>At point</span><input id="point" class="w2" list="pointList" placeholder="H1"></label>
+    <label class="f" id="tipBox"><span>Hammer tip</span><input id="tip" class="w2" list="tipList" placeholder="medium"></label>
+    <label class="f"><span>Hits wanted</span><input id="target" class="w1" type="number" min="1" step="1"></label>
+    <label class="f"><span id="minLabel">Smallest hit</span><input id="minForce" class="w1" type="number" min="0" step="any"></label>
+    <label class="f"><span>Note</span><input id="note" class="w4"></label>
+  </div>
+  <div class="row">
+    <button id="start" class="main">Start sample</button>
+    <button id="stop" class="stop" disabled>Stop and check</button>
+    <span class="mut">sample name: <code id="sampleName"></code></span>
+    <span id="count"></span>
+    <span class="mut" id="pointInfo"></span>
+  </div>
+  <div id="say"></div>
+  <div class="row" id="tareRow" style="display:none">
+    <span>Load on the plate now: <b id="loadNow">–</b></span>
+    <button id="tare" title="Stand on the plate, keep still, press this: the plot then reads 0 with you on it.">Zero with this load</button>
+    <label class="f"><span id="tareLabel">or zero at (the person's weight)</span><input id="tareAt" class="w1" type="number" step="any"></label>
+    <button id="untare">Show as read</button>
+    <span class="mut">Only the plot is zeroed. The recording keeps the load as read, and the check after Stop
+      measures each drop from the weight standing on the plate at that moment.</span>
+  </div>
+  <div class="plotbox" id="livePlot" style="height:230px"></div>
+</div>
+
+<div class="panel" id="resultPanel" style="display:none">
+  <h2>Result <small id="resultOf"></small></h2>
+  <div class="row">
+    <label class="f"><span>Analyse up to</span><select id="fmax">
+      <option value="100">100 Hz</option><option value="200">200 Hz</option><option value="500">500 Hz</option>
+      <option value="1000">1000 Hz</option><option value="2000">2000 Hz</option></select></label>
+    <label class="f"><span>Frequency axis</span><select id="xaxis">
+      <option value="log">log</option><option value="linear">linear</option></select></label>
+    <label class="f"><span>Peaks of the FRF up to</span><select id="modesFmax">
+      <option value="50">50 Hz</option><option value="100" selected>100 Hz</option>
+      <option value="200">200 Hz</option><option value="500">500 Hz</option></select></label>
+    <label class="f"><span>Coherence wanted</span><select id="minCoh">
+      <option value="0.7">0.7</option><option value="0.8" selected>0.8</option><option value="0.9">0.9</option></select></label>
+    <button id="again">Check again</button>
+  </div>
+  <div id="verdict"></div>
+  <div class="row" style="align-items:flex-start; gap:30px">
+    <div><table id="hits"></table></div>
+    <div><table id="responses"></table></div>
+  </div>
+  <div class="plots">
+    <div class="plotbox" id="pFrf"></div><div class="plotbox" id="pCoh"></div>
+    <div class="plotbox" id="pPulse"></div><div class="plotbox" id="pForce"></div>
+  </div>
+  <div class="mut" id="files" style="margin-top:8px"></div>
+</div>
+
+<div class="panel">
+  <h2>Samples of this session <small>check any of them again</small></h2>
+  <table id="samples"></table>
+</div>
+
+</main>
+<datalist id="pointList"></datalist>
+<datalist id="tipList"><option value="super soft"><option value="soft"><option value="medium"><option value="hard"></datalist>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const COLORS = ["#2563c9", "#d9541e", "#1c9e51", "#8b3fc7", "#c2185b", "#00838f", "#7a5c00", "#455a64"];
+const PLOT_CFG = { displaylogo: false, responsive: true };
+let ctx = null;            // /api/impact/context
+let status = null;         // /api/status of the recording
+let shown = null;          // { session, sample } of the result on the page
+let started = null;        // { name, t_ms } of the sample this page started
+let hitTimes = [];         // rough count of hits seen while the sample is on
+let tare = null;           // the load that reads as zero on the live plot of the plate (not the recording)
+let loadNow = null;        // the plate's level over the last second, as read
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid);
+  return e;
+}
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+const sig = (v, n = 3) => (v == null || !isFinite(v) ? "–" : Number(v).toPrecision(n));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function say(cls, text) { $("say").replaceChildren(text ? h("div", { class: "msg " + cls }, text) : ""); }
+const force = () => (ctx && ctx.forces || []).find((f) => f.name === $("force").value) || null;
+const viewingLive = () => ctx && ctx.ok && ctx.live;
+function remember(key, value) { try { localStorage.setItem("nidaq.impact." + key, value); } catch {} }
+function recall(key, fallback) { try { return localStorage.getItem("nidaq.impact." + key) ?? fallback; } catch { return fallback; } }
+
+/* ---------------- what there is to test with ---------------- */
+
+async function loadContext(keep) {
+  const session = keep ? $("session").value : "";
+  try { ctx = await api("/api/impact/context?session=" + encodeURIComponent(session)); }
+  catch (e) { ctx = { ok: false, error: String(e), sessions: [] }; }
+  const names = ctx.sessions || [];
+  $("session").replaceChildren(h("option", { value: "" }, "the recording that is running"),
+    ...names.map((n) => h("option", { value: n }, n)));
+  $("session").value = keep ? session : "";
+  if (!ctx.ok) { say("warn", ctx.error); renderSamples(); buttons(); return; }
+  if (!session && !ctx.live)
+    say("warn", `No recording is running: showing the last session, ${ctx.session}. Its samples can be checked; ` +
+                "a new sample needs a recording.");
+  const before = $("force").value;
+  $("force").replaceChildren(...ctx.forces.map((f) => h("option", { value: f.name },
+    `${f.name} — ${f.kind === "plate" ? "heel-drop plate" : "hammer"} (${f.unit})`)));
+  if (!ctx.forces.length) say("bad", "This session has no force channel: put the hammer or the plate in the setup " +
+                                     "and start the recording with it.");
+  if (ctx.forces.some((f) => f.name === before)) $("force").value = before;
+  forceChanged();
+  renderSamples();
+  buttons();
+}
+function forceChanged() {
+  const f = force();
+  if (!f) return;
+  const plate = f.kind === "plate";
+  $("tipBox").style.display = plate ? "none" : "";
+  $("minLabel").textContent = `Smallest ${plate ? "drop" : "hit"}, ${f.unit}`;
+  $("target").value = recall("target." + f.kind, plate ? 5 : ctx.defaults.target);
+  $("minForce").value = recall("min." + f.kind, ctx.defaults.min_force);
+  $("fmax").value = recall("fmax." + f.kind, plate ? "200" : "1000");
+  const want = plate ? "heel drop" : "hammer";
+  const points = (ctx.points || []).filter((p) => p.kind === want);
+  $("pointList").replaceChildren(...points.map((p) => h("option", { value: p.name }, p.where || "")));
+  nameChanged();
+  hitTimes = [];
+}
+function sampleName() {
+  const f = force(), point = $("point").value.trim(), tip = $("tip").value.trim();
+  if (!f) return "";
+  return f.kind === "plate" ? `plate: @ ${point}` : `impact: ${tip || "?"} @ ${point}`;
+}
+function nameChanged() {
+  $("sampleName").textContent = sampleName();
+  const p = (ctx && ctx.points || []).find((x) => x.name === $("point").value.trim());
+  $("pointInfo").textContent = p ? `${p.name}: ${p.where || "no note of where it is"}` : "";
+  buttons();
+}
+function buttons() {
+  const on = !!(status && status.ok && status.settings && status.settings.raw_enabled);
+  const live = viewingLive() && !$("session").value;
+  $("start").disabled = !live || on || !force() || !$("point").value.trim();
+  $("stop").disabled = !live || !on;
+}
+$("force").onchange = forceChanged;
+function setTare(value) {
+  tare = value == null || !isFinite(value) ? null : Number(value);
+  $("tareAt").value = tare == null ? "" : tare.toFixed(1);
+  hitTimes = [];
+  pollForce();
+}
+$("tare").onclick = () => setTare(loadNow);
+$("untare").onclick = () => setTare(null);
+$("tareAt").onchange = () => setTare($("tareAt").value === "" ? null : Number($("tareAt").value));
+$("session").onchange = () => { $("resultPanel").style.display = "none"; loadContext(true); };
+for (const id of ["point", "tip"]) $(id).oninput = nameChanged;
+$("target").onchange = () => { const f = force(); if (f) remember("target." + f.kind, $("target").value); };
+$("minForce").onchange = () => { const f = force(); if (f) remember("min." + f.kind, $("minForce").value); };
+$("fmax").onchange = () => { const f = force(); if (f) remember("fmax." + f.kind, $("fmax").value); recheck(); };
+for (const id of ["modesFmax", "minCoh"]) $(id).onchange = () => recheck();
+$("xaxis").onchange = () => { if (shown && shown.data) draw(shown.data); };
+$("again").onclick = () => recheck();
+
+/* ---------------- the recording: status, live force ---------------- */
+
+async function pollStatus() {
+  try { status = await api("/api/status"); } catch { status = null; }
+  const ok = status && status.ok;
+  const s = ok ? status.settings : null;
+  $("runDot").className = "dot" + (ok ? (s.raw_enabled ? " rec" : " on") : "");
+  $("run").textContent = !ok ? "no recording is running" :
+    s.raw_enabled ? `sample being recorded: ${[s.raw_test_name, s.raw_location].filter(Boolean).join(" at ") || "(no name)"}`
+                  : `recording${ctx && ctx.ok && ctx.live ? " " + ctx.session : ""}: no sample is being recorded`;
+  if (ok !== !!(ctx && ctx.ok && ctx.live) && !$("session").value) await loadContext(false);
+  buttons();
+}
+async function pollForce() {
+  const f = force();
+  const liveNow = viewingLive() && !$("session").value && f && f.inputs.length;
+  $("livePlot").style.display = liveNow ? "" : "none";
+  if (!liveNow) { Plotly.purge("livePlot"); return; }
+  const plate = f.kind === "plate";
+  $("tareRow").style.display = plate ? "" : "none";
+  const { node, channel } = f.inputs[0];
+  let d;
+  try { d = await api(`/api/live/raw?node=${node}&seconds=10`); } catch { return; }
+  const c = d.ok && d.channels ? d.channels[channel] : null;
+  if (!c || !d.t_ms || !d.t_ms.length) return;
+  const t = d.t_ms.map((ms) => new Date(ms));
+  const sorted = [...c.max].sort((a, b) => a - b);
+  const base = sorted[Math.floor(sorted.length / 2)];          // what it sits at (a person on the plate)
+  const zero = plate && tare != null ? tare : 0;               // what the plot calls zero
+  const limit = (plate && tare != null ? tare : base) + Number($("minForce").value || 0);
+  if (plate) {
+    const n = Math.max(1, Math.round(c.max.length / 10));      // the last second
+    const tail = c.max.slice(-n).map((y, k) => (y + c.min[c.min.length - n + k]) / 2).sort((a, b) => a - b);
+    loadNow = tail[Math.floor(tail.length / 2)];
+    $("loadNow").textContent = `${loadNow.toFixed(1)} ${f.unit}` +
+      (tare != null ? ` (${(loadNow - tare >= 0 ? "+" : "−")}${Math.abs(loadNow - tare).toFixed(1)} from zero at ${tare.toFixed(1)})` : "");
+    $("untare").style.display = tare != null ? "" : "none";
+  }
+  const shift = (arr) => (zero ? arr.map((y) => y - zero) : arr);
+  const on = status && status.ok && status.settings.raw_enabled;
+  if (on) {                                                    // a rough count; the check after Stop decides
+    const since = started ? started.t_ms : Date.parse(status.settings.raw_since_utc || 0);
+    for (let i = 1; i < c.max.length - 1; i++) {
+      if (c.max[i] < limit || d.t_ms[i] < since) continue;
+      if (c.max[i] < c.max[i - 1] || c.max[i] < c.max[i + 1]) continue;
+      if (!hitTimes.some((x) => Math.abs(x - d.t_ms[i]) < 1000)) hitTimes.push(d.t_ms[i]);
+    }
+    $("count").textContent = `${hitTimes.length} seen so far` + (Number($("target").value) ? ` of ${$("target").value} wanted` : "");
+  } else if (!started) $("count").textContent = "";
+  Plotly.react("livePlot", [
+    { x: t, y: shift(c.max), mode: "lines", line: { color: COLORS[0], width: 1 }, name: f.name },
+    { x: t, y: shift(c.min), mode: "lines", line: { color: COLORS[0], width: 1 }, fill: "tonexty", showlegend: false },
+    { x: [t[0], t[t.length - 1]], y: [limit - zero, limit - zero], mode: "lines", name: "counts as a hit",
+      line: { color: "#cf3535", width: 1, dash: "dash" } },
+  ], { title: { text: `Force ${f.name} now (${f.unit}), last 10 s` + (!plate ? "" : tare != null
+                  ? ` — zeroed at ${tare.toFixed(1)} ${f.unit}; dashed: counts as a drop`
+                  : " — as read, with the load standing on it; dashed: counts as a drop"),
+                font: { size: 13 } },
+       height: 220, margin: { l: 55, r: 10, t: 30, b: 28 }, showlegend: false,
+       yaxis: { title: { text: f.unit, font: { size: 11 } } }, uirevision: "live" }, PLOT_CFG);
+}
+
+/* ---------------- start, stop, check ---------------- */
+
+$("start").onclick = async () => {
+  const name = sampleName();
+  const f = force();
+  const zeroed = f.kind === "plate" && tare != null ? `plate plot zeroed at ${tare.toFixed(1)} ${f.unit}` : "";
+  const r = await api("/api/control", { raw_enabled: true, test_name: name, location: $("point").value.trim(),
+                                        note: [$("note").value.trim(), zeroed].filter(Boolean).join(" | ") });
+  if (!r.ok) { say("bad", "The sample could not be started: " + (r.error || "")); return; }
+  started = { name, t_ms: Date.now() };
+  hitTimes = [];
+  say("ok", `Recording ${name}. Make the ${force().kind === "plate" ? "heel drops" : "hits"}, 5 s apart, then Stop and check.`);
+  await pollStatus();
+};
+$("stop").onclick = async () => {
+  const name = (status && status.settings.raw_test_name) || (started && started.name) || "";
+  const r = await api("/api/control", { raw_enabled: false });
+  if (!r.ok) { say("bad", "The sample could not be stopped: " + (r.error || "")); return; }
+  await pollStatus();
+  say("warn", "Stopped. Reading the sample and checking the hits…");
+  started = null;
+  await wait(1500);                              // let the recording close the sample and note it
+  for (let i = 0; i < 25; i++) {                 // the raw segment closes a moment after Stop
+    const d = await fetchResult("", "");
+    if (d.ok && (!name || d.result.test_name === name)) { await loadContext(false); show(d); say("", ""); return; }
+    if (!d.ok && !d.retry) { say("bad", d.error); await loadContext(false); return; }
+    await wait(1000);
+  }
+  say("bad", "The sample could not be read yet. Press Check in the list of samples below in a moment.");
+  await loadContext(false);
+};
+function fetchResult(session, sample) {
+  const f = force();
+  const q = new URLSearchParams({
+    session, sample, force: sample ? "" : (f ? f.name : ""),
+    min_force: $("minForce").value || 50, target: $("target").value || 15,
+    fmax: $("fmax").value, modes_fmax: $("modesFmax").value, min_coherence: $("minCoh").value });
+  return api("/api/impact/result?" + q).catch((e) => ({ ok: false, error: String(e) }));
+}
+async function check(sample) {
+  say("warn", `Checking ${sample}…`);
+  const d = await fetchResult($("session").value, sample);
+  if (!d.ok) { say("bad", d.error); return; }
+  say("", ""); show(d);
+}
+async function recheck() { if (shown) await check(shown.sample); }
+
+/* ---------------- the result ---------------- */
+
+function show(d) {
+  shown = { session: d.session, sample: d.result.sample, data: d };
+  $("resultPanel").style.display = "";
+  draw(d);
+  $("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function modeText(m) {
+  const d = m.damping != null ? `${(100 * m.damping).toFixed(1)} %`
+    : m.damping_below != null ? `under ${(100 * m.damping_below).toFixed(1)} %` : "not read";
+  return `${m.f_hz.toFixed(2)} Hz (${d})`;
+}
+function draw(d) {
+  const r = d.result, c = d.curves, s = r.settings, unit = r.force.unit;
+  $("resultOf").textContent = `${d.session} · ${r.sample} · ${r.test_name || "(no name)"}` +
+    (r.location ? ` at ${r.location}` : "") + ` · ${r.duration_s} s`;
+  const good = r.verdict.startsWith("ENOUGH");
+  $("verdict").replaceChildren(h("div", { class: "msg " + (good ? "ok" : "bad") },
+    h("div", { class: "verdict" }, r.verdict),
+    h("div", {}, `Force channel ${r.force.name} (${unit})` +
+      (r.force.reach_hz ? `: force put in up to about ${r.force.reach_hz.toFixed(0)} Hz (20 dB below its largest)` : "") +
+      (s.baseline_s ? ". Peaks are measured from the level the plate sits at (the standing weight)." : ".")),
+    (r.warnings || []).map((w) => h("div", {}, "note: " + w))));
+  const plate = !!s.baseline_s;
+  $("hits").replaceChildren(
+    h("tr", {}, h("th", {}, "hit"), h("th", {}, "time, s"), h("th", {}, `peak, ${unit}`),
+      plate ? h("th", {}, "standing") : null, h("th", {}, "result")),
+    ...r.hits.map((x) => h("tr", {}, h("td", {}, x.hit), h("td", {}, x.t_s.toFixed(2)), h("td", {}, x.peak.toFixed(0)),
+      plate ? h("td", {}, x.standing == null ? "" : x.standing.toFixed(0)) : null,
+      h("td", { class: x.used ? "used" : "unused" }, x.used ? "accepted" : "NOT USED: " + (x.why_not || "not clean")))));
+  $("responses").replaceChildren(
+    h("tr", {}, h("th", {}, "accelerometer"), h("th", {}, `coherent (${s.min_coherence} or more)`),
+      h("th", {}, "largest response"), h("th", {}, `peaks of the FRF to ${s.modes_fmax} Hz` + (s.modes_to_force_reach ? ", as far as the force reaches" : "") +
+        " (damping, half-power)")),
+    ...r.responses.map((x) => h("tr", {}, h("td", {}, x.channel + (x.position ? ` @ ${x.position}` : "")),
+      h("td", {}, x.coherent.from_hz ? `${sig(x.coherent.from_hz)} to ${sig(x.coherent.to_hz)} Hz (${x.coherent.bands_ok} of ${x.coherent.bands} bands)` : "nowhere"),
+      h("td", {}, `${sig(x.peak)} ${x.unit}` + (x.share_of_range != null ? ` = ${(100 * x.share_of_range).toFixed(0)} % of range` : "")),
+      h("td", {}, (x.modes || []).map(modeText).join(", ") || "none"))));
+  $("files").textContent = d.files && d.files.length ? `Written to ${d.folder}: impacts.json, hits.csv, frf.csv, impacts.png` : "";
+  for (const id of ["pFrf", "pCoh", "pPulse", "pForce"]) Plotly.purge(id);
+  if (!c) return;
+  const xa = { type: $("xaxis").value, title: { text: "Hz", font: { size: 11 } } };
+  const base = { height: 330, margin: { l: 70, r: 10, t: 34, b: 40 }, legend: { orientation: "h", y: 1.16, font: { size: 10 } } };
+  const keys = Object.keys(c.responses);
+  const ru = keys.length ? c.responses[keys[0]].unit : "";
+  Plotly.react("pFrf", keys.map((k, i) => ({ x: c.f_hz, y: c.responses[k].magnitude, name: k, mode: "lines",
+      line: { color: COLORS[i % COLORS.length], width: 1.1 } })),
+    { ...base, title: { text: `FRF magnitude, H1 (${ru}), ${r.accepted} hits averaged`, font: { size: 13 } },
+      xaxis: xa, yaxis: { type: "log", exponentformat: "e", title: { text: ru, font: { size: 11 } } } }, PLOT_CFG);
+  Plotly.react("pCoh", keys.map((k, i) => ({ x: c.f_hz, y: c.responses[k].coherence, name: k, mode: "lines",
+      line: { color: COLORS[i % COLORS.length], width: 1.1 } })).concat([{ x: [c.f_hz[0], c.f_hz[c.f_hz.length - 1]],
+      y: [s.min_coherence, s.min_coherence], mode: "lines", showlegend: false, line: { color: "#888", width: 1, dash: "dash" } }]),
+    { ...base, title: { text: "Coherence", font: { size: 13 } }, xaxis: xa, yaxis: { range: [0, 1.02] } }, PLOT_CFG);
+  Plotly.react("pPulse", c.pulses.map((p) => ({ x: p.t_ms, y: p.force, mode: "lines", name: `hit ${p.hit}`,
+      line: { color: p.used ? COLORS[0] : "#999", width: p.used ? 1.1 : 0.9, dash: p.used ? "solid" : "dot" } })),
+    { ...base, showlegend: false, title: { text: `Force pulses (${r.accepted} accepted of ${r.hits.length}; grey dotted: not used)`, font: { size: 13 } },
+      xaxis: { title: { text: "ms about the peak", font: { size: 11 } } }, yaxis: { title: { text: unit, font: { size: 11 } } } }, PLOT_CFG);
+  Plotly.react("pForce", [{ x: c.f_hz, y: c.force_db, mode: "lines", line: { color: COLORS[0], width: 1.1 } },
+      { x: [c.f_hz[0], c.f_hz[c.f_hz.length - 1]], y: [-20, -20], mode: "lines", line: { color: "#888", width: 1, dash: "dash" } }],
+    { ...base, showlegend: false, title: { text: "Force spectrum (dB about its largest)", font: { size: 13 } },
+      xaxis: xa, yaxis: { range: [-60, 3], title: { text: "dB", font: { size: 11 } } } }, PLOT_CFG);
+}
+
+function renderSamples() {
+  const samples = (ctx && ctx.ok && ctx.samples) || [];
+  $("samples").replaceChildren(
+    h("tr", {}, h("th", {}, "sample"), h("th", {}, "name"), h("th", {}, "at"), h("th", {}, "length"), h("th", {}, "")),
+    ...samples.slice().reverse().map((s) => h("tr", {}, h("td", {}, s.id), h("td", {}, s.test_name), h("td", {}, s.location),
+      h("td", {}, s.seconds == null ? "" : `${s.seconds} s`),
+      h("td", {}, h("button", { class: "small", onclick: () => check(s.id) }, s.checked ? "Show" : "Check")))));
+  if (!samples.length) $("samples").append(h("tr", {}, h("td", { colspan: 5, class: "mut" }, "no sample yet")));
+}
+
+(async () => {
+  await loadContext(false);
+  await pollStatus();
+  setInterval(pollStatus, 2000);
+  setInterval(pollForce, 1000);
+})();
+</script>
+</body>
+</html>

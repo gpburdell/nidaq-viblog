@@ -480,7 +480,17 @@ class NidaqConfig:
 
 
 def load(path: str | Path) -> tuple[SessionConfig, NidaqConfig]:
-    """Load a wired session config: (viblog SessionConfig, NidaqConfig).
+    """Load a wired session config: (viblog SessionConfig, NidaqConfig). The
+    loader's warnings go to the log."""
+    session, nidaq, warnings = load_checked(path)
+    for w in warnings:
+        log.warning("config: %s", w)
+    return session, nidaq
+
+
+def load_checked(path: str | Path) -> tuple[SessionConfig, NidaqConfig, list[str]]:
+    """As :func:`load`, with the warnings handed back instead of logged (the
+    setup form shows them).
 
     The viblog loader owns the shared sections (and ignores the ``nidaq:`` key);
     NidaqConfig owns the hardware table. We then graft the module table onto the
@@ -490,8 +500,6 @@ def load(path: str | Path) -> tuple[SessionConfig, NidaqConfig]:
     session = SessionConfig.load(path)
     nidaq = NidaqConfig.from_yaml(path)
     warnings = nidaq.validate(session)
-    for w in warnings:
-        log.warning("config: %s", w)
     # Synthesized viblog nodes (address = module index) carry orientation forward.
     session.nodes = [
         NodeConfig(address=m.index, orientation=m.orientation_map(), groups=m.group_map())
@@ -500,4 +508,4 @@ def load(path: str | Path) -> tuple[SessionConfig, NidaqConfig]:
     # Again, now that the modules are there: a `sensors:` table (node = module
     # index, channels = ai names) names its channels' groups, as it does in viblog.
     session.validate()
-    return session, nidaq
+    return session, nidaq, warnings

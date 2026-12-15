@@ -215,6 +215,55 @@ def _force_reach(f, gff, drop_db: float = 20.0) -> float | None:
     return float(f[start + below[0]]) if below.size else float(f[-1])
 
 
+def _half_power_width(f: np.ndarray, power: np.ndarray, k: int) -> float | None:
+    """Width in Hz of the peak at bin *k* at half its power; None where a side
+    meets a higher peak, or the end of the record, before it falls that far."""
+    half = 0.5 * power[k]
+    edges = []
+    for step in (-1, 1):
+        i = k
+        while power[i] > half:
+            i += step
+            if not 0 <= i < len(power) or power[i] > power[k]:
+                return None
+        j = i - step
+        frac = (power[j] - half) / (power[j] - power[i]) if power[j] != power[i] else 0.0
+        edges.append(f[j] + frac * (f[i] - f[j]))
+    return float(abs(edges[1] - edges[0]))
+
+
+def modes(frf, key: str, fmin: float, fmax: float, min_coherence: float, n: int = 4) -> list[dict]:
+    """The peaks of one response's FRF magnitude between *fmin* and *fmax*,
+    lowest first: frequency, magnitude, coherence there, and damping by the
+    half-power width.
+
+    The lines are 1/block apart (0.25 Hz for 4 s). A lightly damped floor mode
+    is narrower than that, so its width cannot be read: where the half-power
+    width is under two lines, ``damping`` is None and ``damping_below`` says
+    what it is less than."""
+    from vibcore.spectral import spectral_peaks
+
+    f = np.asarray(frf.f, dtype=float)
+    mag = np.abs(frf.H[key])
+    coh = np.asarray(frf.coherence[key], dtype=float)
+    df = float(f[1] - f[0])
+    found = spectral_peaks(f, mag, n=n, fmin=fmin, fmax=fmax, min_prominence=0.1,
+                           min_separation=4 * df, mask=coh >= min_coherence)
+    out = []
+    for f0, value in sorted(found):
+        k = int(np.argmin(np.abs(f - f0)))
+        width = _half_power_width(f, mag ** 2, k)
+        resolved = width is not None and width >= 2 * df
+        out.append({
+            "f_hz": round(float(f0), 3), "magnitude": float(value),
+            "coherence": round(float(coh[k]), 3),
+            "damping": round(width / (2 * f0), 4) if resolved else None,
+            "damping_below": (round(2 * df / (2 * f0), 4)
+                              if width is not None and not resolved else None),
+        })
+    return out
+
+
 def standing_level(force: np.ndarray, fs: float, window_s: float = 2.0) -> np.ndarray:
     """The level a force record sits on, sample by sample: the running median
     over *window_s* of its 20 ms means. It follows a person stepping on and
@@ -235,7 +284,8 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
           min_force: float = 50.0, block_s: float = 4.0, pretrigger_s: float | None = None,
           force_window_s: float | None = None, baseline_s: float | None = None,
           fmin: float = 4.0, fmax: float | None = None,
-          min_coherence: float = 0.8, target: int = TARGET_HITS) -> dict:
+          min_coherence: float = 0.8, target: int = TARGET_HITS,
+          modes_fmax: float = 100.0) -> dict:
     """Check one impact sample; a dict that can go to JSON, with the vibcore
     result under ``"_frf"`` (taken out before it is written).
 
@@ -329,6 +379,12 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
             r["used"] = False
 
     per_response = []
+    # Peaks of the FRF are looked for only as far up as the force reaches (20 dB
+    # below its largest: about 20 Hz for a heel drop, a few hundred for a soft
+    # hammer tip). Above that the FRF is noise over almost no force, and with
+    # few hits its coherence is high by chance (bench, 2026-12-15).
+    reach = _force_reach(frf.f, frf.Gff) if frf is not None and clean else None
+    modes_to = min(fmax, modes_fmax, reach or float("inf"))
     if frf is not None and clean:
         for c in responses:
             peak = max((r["response_peak"][c.key] for r in rows if r["used"]), default=0.0)
@@ -338,6 +394,7 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
                                            min_coherence),
                 "peak": peak,
                 "share_of_range": (peak / c.range if np.isfinite(c.range) else None),
+                "modes": modes(frf, c.key, fmin, modes_to, min_coherence),
             })
 
     if not hits:
@@ -353,11 +410,11 @@ def check(sample, channels: list[Channel], fs: float, *, force: str | None = Non
         "force": {"name": name, "unit": f_unit,
                   "range": f_range if np.isfinite(f_range) else None,
                   "channels": [f"m{c.node}/{c.name}" for c in members],
-                  "reach_hz": (_force_reach(frf.f, frf.Gff) if frf is not None and clean
-                               else None)},
+                  "reach_hz": reach},
         "settings": {"min_force": min_force, "block_s": block_s, "pretrigger_s": pretrigger_s,
                      "force_window_s": force_window_s, "baseline_s": baseline_s,
-                     "fmin": fmin, "fmax": fmax,
+                     "fmin": fmin, "fmax": fmax, "modes_fmax": round(modes_to, 1),
+                     "modes_to_force_reach": bool(reach and reach < min(fmax, modes_fmax)),
                      "min_coherence": min_coherence, "target": target},
         "hits": rows, "accepted": used, "responses": per_response,
         "warnings": list(frf.warnings) if frf is not None else [],
@@ -404,6 +461,19 @@ def text(result: dict) -> str:
                      f"{100 * r['share_of_range']:.0f} % of range"
                      if r["share_of_range"] is not None else "")
             lines.append(f"  {r['channel']:<10} {band}{share}")
+        if any(r.get("modes") for r in result["responses"]):
+            lines += ["", f"Peaks of the FRF up to {s.get('modes_fmax', 100):g} Hz"
+                          + (" (as far as the force reaches)" if s.get("modes_to_force_reach")
+                             else "")
+                          + " where it is coherent (damping by the half-power width):"]
+            for r in result["responses"]:
+                said = []
+                for m in r.get("modes") or []:
+                    d = (f"{100 * m['damping']:.1f} %" if m["damping"] is not None else
+                         f"under {100 * m['damping_below']:.1f} %" if m["damping_below"]
+                         else "not read")
+                    said.append(f"{m['f_hz']:.2f} Hz ({d})")
+                lines.append(f"  {r['channel']:<10} {', '.join(said) or 'none'}")
     for w in result["warnings"]:
         lines.append(f"note: {w}")
     lines += ["", result["verdict"]]
@@ -411,7 +481,7 @@ def text(result: dict) -> str:
 
 
 def write(result: dict, out: Path) -> list[Path]:
-    """impacts.json, hits.csv and impacts.png in *out*."""
+    """impacts.json, hits.csv, frf.csv and impacts.png in *out*."""
     out.mkdir(parents=True, exist_ok=True)
     frf = result.get("_frf")
     doc = {k: v for k, v in result.items() if k != "_frf"}
@@ -426,8 +496,47 @@ def write(result: dict, out: Path) -> list[Path]:
             w.writerow([r["hit"], r["t_s"], r["peak"], int(r["used"]), r["why_not"],
                         *[f"{r['response_peak'].get(k, float('nan')):.6g}" for k in keys]])
     if frf is not None:
+        files.append(out / "frf.csv")
+        with files[-1].open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            keys = list(frf.H)
+            unit = result["force"]["unit"]
+            w.writerow(["f_hz", *[f"{k}_mag_{frf.response_units.get(k, '')}_per_{unit}" for k in keys],
+                        *[f"{k}_phase_deg" for k in keys], *[f"{k}_coherence" for k in keys]])
+            for i, f in enumerate(frf.f):
+                w.writerow([f"{f:.6g}", *[f"{abs(frf.H[k][i]):.6g}" for k in keys],
+                            *[f"{np.degrees(np.angle(frf.H[k][i])):.2f}" for k in keys],
+                            *[f"{frf.coherence[k][i]:.4f}" for k in keys]])
         files.append(_figure(result, frf, out / "impacts.png"))
     return files
+
+
+def curves(result: dict) -> dict | None:
+    """The curves of a result for a page to draw, between fmin and fmax: FRF
+    magnitude, phase and coherence of each response, the force spectrum in dB
+    about its largest, and the force pulse of each hit."""
+    frf = result.get("_frf")
+    if frf is None:
+        return None
+    s = result["settings"]
+    keep = (frf.f >= s["fmin"]) & (frf.f <= s["fmax"])
+    gff = np.maximum(frf.Gff[keep], 1e-30)
+    pulses = []
+    for r, pulse in zip(result["hits"], frf.pulses):
+        pulses.append({"hit": r["hit"], "used": r["used"],
+                       "t_ms": ((np.arange(pulse.size) - pulse.size // 2)
+                                / frf.fs * 1000.0).round(3).tolist(),
+                       "force": np.asarray(pulse, dtype=float).round(3).tolist()})
+    return {
+        "f_hz": frf.f[keep].round(4).tolist(),
+        "force_db": (10 * np.log10(gff / gff.max())).round(2).tolist(),
+        "responses": {k: {"unit": f"{frf.response_units.get(k, '')}/{frf.force_unit}",
+                          "magnitude": [float(f"{v:.5g}") for v in np.abs(H[keep])],
+                          "phase_deg": np.degrees(np.angle(H[keep])).round(1).tolist(),
+                          "coherence": frf.coherence[k][keep].round(3).tolist()}
+                      for k, H in frf.H.items()},
+        "pulses": pulses,
+    }
 
 
 def _figure(result: dict, frf, path: Path) -> Path:
@@ -499,6 +608,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-coherence", type=float, default=0.8)
     p.add_argument("--target", type=int, default=TARGET_HITS,
                    help=f"accepted hits wanted (default {TARGET_HITS})")
+    p.add_argument("--modes-fmax", type=float, default=100.0, dest="modes_fmax",
+                   help="look for the peaks of the FRF (natural frequencies) up to this "
+                        "(default 100 Hz)")
     p.add_argument("--out", help="folder for the files (default: <session>/impacts/<sample>)")
     args = p.parse_args(argv)
 
@@ -509,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
                        block_s=args.block_s, force_window_s=args.force_window_s,
                        pretrigger_s=args.pretrigger_s, baseline_s=args.baseline_s,
                        fmin=args.fmin, fmax=args.fmax, min_coherence=args.min_coherence,
-                       target=args.target)
+                       target=args.target, modes_fmax=args.modes_fmax)
     except (FileNotFoundError, KeyError, ValueError) as e:
         print(f"error: {e.args[0] if e.args else e}", file=sys.stderr)
         return 2

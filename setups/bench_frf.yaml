@@ -1,0 +1,143 @@
+# Setup "bench_frf", written by the setup form of nidaq-viblog on 2026-12-15 14:55.
+# Change it on the form (/setup of `nidaq-viblog serve`): a save there writes
+# this file again, and comments typed here are lost.
+#
+#   uv run nidaq-viblog run --config setups/bench_frf.yaml
+#
+# `setup:` at the end holds the field notes (where the sensors, the hammer
+# hits and the heel drops are) and the sensors on file that this setup does
+# not use. The run does not read it; a copy of this file goes into the
+# session folder as setup.yaml.
+
+site: bench_frf
+mode: record
+project:
+  type: equipment
+  vc: VC-A
+  raw_from_start: false
+output_dir: sessions
+source: nidaq
+nidaq:
+  chassis: cDAQ2
+  rate_hz: 5120
+  bias_check: false
+  settle_s: 20
+  modules:
+  - device: cDAQ2Mod1
+    index: 1
+    channels:
+    - physical: ai0
+      sensor:
+        model: triaxial IEPE
+        sn: ''
+        sensitivity_mv_per_g: 1022.5281
+      iepe: true
+      coupling: ac
+      axis: x
+      group: N
+    - physical: ai1
+      sensor:
+        model: triaxial IEPE
+        sn: ''
+        sensitivity_mv_per_g: 939.7713
+      iepe: true
+      coupling: ac
+      axis: y
+      group: N
+    - physical: ai2
+      sensor:
+        model: triaxial IEPE
+        sn: ''
+        sensitivity_mv_per_g: 1083.3009
+      iepe: true
+      coupling: ac
+      axis: z
+      group: N
+    - physical: ai3
+      quantity: force
+      unit: lbf
+      sensor:
+        model: PCB 086D50
+        sn: ''
+        sensitivity_mv_per_unit: 1
+      iepe: true
+      coupling: ac
+      group: H
+      role: excitation
+  - device: cDAQ2Mod2
+    index: 2
+    channels:
+    - physical: ai0
+      sensor:
+        model: triaxial IEPE
+        sn: ''
+        sensitivity_mv_per_g: 1000
+      iepe: true
+      coupling: ac
+      axis: x
+      group: F
+    - physical: ai1
+      sensor:
+        model: triaxial IEPE
+        sn: ''
+        sensitivity_mv_per_g: 1000
+      iepe: true
+      coupling: ac
+      axis: y
+      group: F
+    - physical: ai2
+      sensor:
+        model: triaxial IEPE
+        sn: ''
+        sensitivity_mv_per_g: 1000
+      iepe: true
+      coupling: ac
+      axis: z
+      group: F
+  - device: cDAQ2Mod3
+    index: 3
+    model: NI-9237
+    channels:
+    - physical: ai0
+      quantity: force
+      unit: lbf
+      sensor:
+        model: ''
+        sn: ''
+      iepe: false
+      bridge:
+        config: full
+        excitation_v: 2.5
+        nominal_ohm: 350
+        rated_output_mv_per_v: -2.1461
+        zero_mv_per_v: -0.0511
+        capacity: 1000
+      group: P
+raw:
+  segment_seconds: 10
+processing:
+  window_s: 1
+  hp_hz: 0.5
+  modalities:
+  - accel
+  - vel
+  bands: base 10
+ring_seconds: 60
+control:
+  port: 47555
+poll_ms: 100
+health_interval_s: 5
+setup:
+  name: bench_frf
+  modules:
+  - device: cDAQ2Mod1
+    model: NI-9234
+    index: 1
+  - device: cDAQ2Mod2
+    model: NI-9234
+    index: 2
+  - device: cDAQ2Mod3
+    model: NI-9237
+    index: 3
+  points: []
+  notes: ''

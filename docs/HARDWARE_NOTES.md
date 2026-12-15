@@ -155,6 +155,15 @@ Section 5 of `SITE_CHARACTERIZATION_PLAN.md`, on the hardware computer
   hand.
 - **A 25-minute run of all three modules** (1480 s, 5120 S/s): 7,577,194
   samples a module, none missing.
+- **Accelerometer on a field calibrator** (PCB handheld shaker, 1 g at
+  159.2 Hz; session `20261215_143029_bench_frf`, sample s001). The module 1
+  triaxial, z along the shaker, with the owner's sensitivities (x 1022.5281,
+  y 939.7713, z 1083.3009 mV/g): z read **0.999 g peak (0.706 g rms) at
+  159.10 Hz**, so the unit is set to 1 g peak and the z channel agrees with it
+  to 0.1 % (the shaker's own tolerance is a few percent). At the nominal
+  1000 mV/g it would have read 8 % high. x and y showed 3.0 % and 7.6 % of
+  the z level (cross-axis sensitivity, tilt of the mount and sideways motion
+  of the shaker together). x and y were not put on the shaker.
 - **NI 9234 and NI 9237 in one task:** it builds, starts and runs. The driver
   clocks all three modules from module 1's 13.1072 MHz timebase, so the task
   runs at the NI 9234 rate asked for (5120.0; also 10240, 12800, 25600). An
@@ -199,5 +208,5 @@ Section 5 of `SITE_CHARACTERIZATION_PLAN.md`, on the hardware computer
 
 Still open: a clipped hit on hardware, the module delay, the plate reading
 1 to 2 % high, the plate's own capacity and bridge resistance, and the
-calibrated sensitivities of the triaxials and the hammer (nominal values are
-in `bench_frf.yaml`).
+calibrated sensitivities of the spare triaxial and the hammer (nominal values
+are in `bench_frf.yaml`), and the x and y axes on the calibrator.

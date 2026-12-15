@@ -4,7 +4,9 @@ Commands:
     nidaq-viblog run --config bench.yaml               record/monitor from the chassis
     nidaq-viblog run --config bench.yaml --sim-nidaq   NidaqSource on its simulation backend
     nidaq-viblog run --config bench.yaml --simulate    viblog's own SimSource (wiring proof)
-    nidaq-viblog serve                                 live web UI + session browser
+    nidaq-viblog serve                                 live web UI + session browser, and
+                                                       the setup form (/setup): the sensor
+                                                       table and field notes of each setup
     nidaq-viblog ctl status | set ...                  runtime control of a running session
     nidaq-viblog review [session]                      interactive HTML review
     nidaq-viblog report [session]                      matplotlib/DOCX appendix + CSV tables
@@ -13,14 +15,17 @@ Commands:
     nidaq-viblog heeldrop [session]                    a heel-drop test's report, written again
     nidaq-viblog impacts [session]                     hit check of an impact sample (hammer,
                                                        force plate): accepted hits, coherence
+    nidaq-viblog check-setup [setups/x.yaml ...]       check setup files without the chassis:
+                                                       the channel table, errors, warnings
     nidaq-viblog init-config bench.yaml                write a commented config template
     nidaq-viblog devices                               enumerate NI-DAQmx devices
 
 Only ``run`` (the acquisition source), ``init-config`` (the wired sensor table)
-and ``devices`` are NI-specific. ``serve``, ``ctl``, ``review``, ``report``,
-``summary``, ``samples`` and ``heeldrop`` work on the session directory and are
-viblog's own commands, passed through unchanged — so the UI, reports and
-runtime control are identical to the wireless kit's. Two samples of a session
+and ``devices`` are NI-specific. ``ctl``, ``review``, ``report``, ``summary``,
+``samples`` and ``heeldrop`` work on the session directory and are viblog's own
+commands, passed through unchanged — so the reports and runtime control are
+identical to the wireless kit's. ``serve`` is viblog's service with one page
+more: the setup form, which writes the files ``run --config`` takes. Two samples of a session
 side by side (a floor before and after a change) is viblog's module, run as
 ``python -m viblog.compare_samples <session> s003 s004``.
 """
@@ -29,14 +34,16 @@ from __future__ import annotations
 
 import argparse
 import logging
+import shutil
 import sys
 from pathlib import Path
 
 from nidaq_viblog import __version__
 
+log = logging.getLogger(__name__)
+
 # Source-agnostic commands delegated verbatim to viblog's CLI.
 SHARED_COMMANDS = {
-    "serve": "start the local web service (live UI + sessions)",
     "ctl": "talk to a running session (runtime control API)",
     "review": "build an interactive HTML review of a session",
     "report": "generate matplotlib/DOCX report + CSV tables",
@@ -84,6 +91,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     session = Session(session_cfg)
     print(f"Session: {session.dir}")
+    try:
+        # the configuration as it was at the start, field notes and all, kept
+        # with the data (the setup form compares against the session's facts)
+        shutil.copyfile(args.config, session.dir / "setup.yaml")
+    except OSError as e:
+        log.warning("could not copy %s into the session folder: %s", args.config, e)
     runner = Runner(session_cfg, source, session, simulate=simulate)
     summary = runner.run(duration_s=args.duration)
     print("Summary:")
@@ -91,6 +104,18 @@ def _cmd_run(args: argparse.Namespace) -> int:
         print(f"  module {addr}: {s['sweeps']} sweeps, {s['rows_written']} rows written, "
               f"{s['missing_sweeps']} missing ({s['gap_events']} gap events), "
               f"{s['late_or_dup']} late/dup")
+    return 0
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from nidaq_viblog.setup_page import serve
+    print(f"viblog service: http://127.0.0.1:{args.port}  "
+          f"(ctl port {args.ctl_port}, sessions {args.root})\n"
+          f"setup form:     http://127.0.0.1:{args.port}/setup  "
+          f"(setups in {Path(args.setups) / 'setups'})\n"
+          f"impact test:    http://127.0.0.1:{args.port}/impact")
+    serve(port=args.port, ctl_port=args.ctl_port, sessions_root=args.root,
+          setups_root=args.setups)
     return 0
 
 
@@ -147,6 +172,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "impacts":
         from nidaq_viblog.impacts import main as impacts_main
         return impacts_main(argv[1:])
+    if argv and argv[0] == "check-setup":
+        from nidaq_viblog.setups import main as setups_main
+        return setups_main(argv[1:])
 
     parser = argparse.ArgumentParser(prog="nidaq-viblog", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -164,6 +192,18 @@ def main(argv: list[str] | None = None) -> int:
                        help="seconds (default: until Ctrl+C)")
     p_run.set_defaults(func=_cmd_run)
 
+    p_srv = sub.add_parser("serve", help="start the local web service: live page, "
+                                         "sessions, and the setup form at /setup")
+    p_srv.add_argument("--port", type=int, default=8080, help="HTTP port (default 8080)")
+    p_srv.add_argument("--ctl-port", type=int, default=47555, dest="ctl_port",
+                       help="acquisition control port (default 47555)")
+    p_srv.add_argument("--root", default="sessions", help="sessions directory")
+    p_srv.add_argument("--setups", default=".",
+                       help="the job's folder: setups are kept in <folder>/setups, and "
+                            "the run configurations in the folder itself are offered as "
+                            "presets (default: the current folder)")
+    p_srv.set_defaults(func=_cmd_serve)
+
     # Listed for --help; actually dispatched by _delegate() above.
     for name, help_text in SHARED_COMMANDS.items():
         sub.add_parser(name, help=f"{help_text} (see: nidaq-viblog {name} --help)")
@@ -171,6 +211,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("impacts", help="hit check of an impact sample: accepted hits, "
                                    "coherent band, enough or repeat "
                                    "(see: nidaq-viblog impacts --help)")
+
+    sub.add_parser("check-setup", help="check setup files without the chassis: channel "
+                                       "table, errors, warnings "
+                                       "(see: nidaq-viblog check-setup --help)")
 
     p_init = sub.add_parser("init-config", help="write a config template")
     p_init.add_argument("path")
