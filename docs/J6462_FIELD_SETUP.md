@@ -15,16 +15,26 @@ answer whether that is acceptable:
 2. **The path at the new position.** Of the motion 12 in from the planned foot
    position, how much arrives inside the chamber: hammer hits at the planned
    foot position, one accelerometer 12 in away, one in the chamber. (Setup 3)
-3. **A check that 1 and 2 can be multiplied.** The same hammer test at the
-   existing shaker, over the same distance, against what the running shaker
-   gives at that distance. (Setup 2 against Setup 1)
+3. **A check that 1 and 2 can be multiplied.** Hammer hits at the existing
+   shaker, compared with what the running shaker gives at the same points.
+   A work platform and steps stand around the shaker, so the hammer cannot
+   reach the foot: the hits are made on clear floor (E, F, T) and read at the
+   foot. (Setups 2 and 2b against Setup 1)
 
 Level in the chamber = level at **N** with the shaker running (Setup 1) x
 response at **C** / response at **N2** from the hammer (Setup 3).
 
 That only holds if the geometry matches. **The near accelerometer is 12 in
-from the foot in Setup 1 and 12 in from the hit point in Setups 2 and 3, on
-the line toward the far accelerometer.** Measure it with a tape each time.
+from the foot in Setup 1, and 12 in from the hit point at E (Setup 2) and at
+H2 (Setup 3), on the line toward the far accelerometer.** Measure it with a
+tape each time.
+
+**Hitting away from the foot.** A hit at F read at N gives the same transfer
+function as a hit at N read at F (reciprocity). So block 1 stays at N under
+the platform and the hammer is used at F and at T. The check: the running
+shaker's levels at F and T (Setup 1), each divided by its transfer function to
+the foot, must give the same force at the foot. Hits at E, with the triaxial
+12 in beyond, repeat the H2/N2 arrangement of the chamber on this slab.
 
 Also wanted: the floor's own level in the chamber today, with the shaker
 running where it stands now (first two samples of Setup 3).
@@ -33,7 +43,7 @@ running where it stands now (first two samples of Setup 3).
 
 | Sensor | Label | Reads to | Numbers in the files |
 |---|---|---|---|
-| One triaxial, about 1 V/g: **triax** | R on the shaker (setups 1, 1b), N on the floor (setups 2, 2b, 3) | about +/-5 g | x 1022.5281, y 939.7713, z 1083.3009 mV/g (owner's values) |
+| One triaxial, about 1 V/g: **triax** | R on the shaker (setups 1, 1b), M on the floor (setups 2, 2b), N on the floor at N2 (setup 3) | about +/-5 g | x 1022.5281, y 939.7713, z 1083.3009 mV/g (owner's values) |
 | Six single-axis PCB 393B05, 10 V/g: **3d** on a block of three, **s** on its own | N, F, B, T, C, W | **+/-0.5 g** (0.48 to 0.50 g by sensor) | from the sheets, by serial number: see the table below |
 | Hammer PCB 086D50 | H | 5000 lbf | 1 mV/lbf, **nominal** |
 | Heel-drop plate on the NI 9237 | P | 1000 lbf | bench values of 2026-12-15, 2.5 V |
@@ -52,7 +62,7 @@ sheet sensitivities, each on a fixed input:
 | 84342 | 10.08 V/g | block 1, z | `Mod2/ai2` |
 | 84343 | 10.11 V/g | single: B (setup 1), B-z (setup 1b) | `Mod1/ai1` |
 | 84344 | 10.36 V/g | single: F (setup 1), B-x (setup 1b) | `Mod1/ai3` |
-| 84345 | 10.32 V/g | single: T (setups 1, 2, 2b), B-y (setup 1b), W (setup 3) | `Mod2/ai3` |
+| 84345 | 10.32 V/g | single: T (setups 1, 2), F (setup 2b), B-y (setup 1b), W (setup 3) | `Mod2/ai3` |
 
 **Before the first recording,** check each sensor's serial number against the
 input its cable is on. A sensor on another input reads up to 3 % off and
@@ -64,17 +74,23 @@ correct.)
 
 ## Points to mark
 
-At the existing shaker:
+At the existing shaker. Foot A, N, E, M, F and T are on one line, running
+out from the shaker across the open floor in front of the steps (the Phase 1
+direction; south on the location plan). Distances are from foot A.
 
 | Point | Where |
 |---|---|
 | R | on the shaker body, on foot A above its isolator (the Phase 1 position), z up, x along the long axis |
-| N | slab, 12 in from foot A, on the line toward F |
-| F | slab, same line, **as far from foot A as C will be from H2** (5 ft if not known yet) |
-| F2 | slab, same line, 2 ft from foot A |
+| N | slab, 12 in from foot A, under the work platform |
+| E | slab, the first clear floor in front of the steps, about 3 ft from foot A: hammer and plate |
+| M | slab, 12 in beyond E |
+| F | slab, **as far from foot A as C will be from H2** (5 ft if not known yet) |
 | B | slab, 12 in from a second foot |
-| T | slab, the Phase 1 floor point, about 10 ft from the shaker |
-| H1, D1 | hammer and plate: slab beside the base of foot A, 12 in from N |
+| T | slab, the Phase 1 floor point, 10 ft from foot A |
+
+Keep N, B and the hit points off the tiles the platform's legs stand on, and
+photograph where the legs are. If N cannot be placed on the line, move the
+whole line sideways to clear floor and keep the 12 in.
 
 At the chamber:
 
@@ -97,14 +113,14 @@ The cables are laid out so that few move between setups.
 
 | Input | 1 operating | 1b feet | 2 impact (2b) | 3 chamber |
 |---|---|---|---|---|
-| Mod1/ai0 | R-x (triax) | R-x (triax) | N-x (triax) | N-x (triax) at N2 |
-| Mod1/ai1 | B-z (s) | B-z (3d) | N-y (triax) | N-y (triax) at N2 |
-| Mod1/ai2 | R-z (triax) | R-z (triax) | N-z (triax) | N-z (triax) at N2 |
+| Mod1/ai0 | R-x (triax) | R-x (triax) | M-x (triax) | N-x (triax) at N2 |
+| Mod1/ai1 | B-z (s) | B-z (3d) | M-y (triax) | N-y (triax) at N2 |
+| Mod1/ai2 | R-z (triax) | R-z (triax) | M-z (triax) | N-z (triax) at N2 |
 | Mod1/ai3 | F-z (s) | B-x (3d) | **H** hammer | **H** hammer |
-| Mod2/ai0 | N-x (3d) | N-x (3d) | F-x (3d) at F (F2) | C-x (3d) |
-| Mod2/ai1 | N-y (3d) | N-y (3d) | F-y (3d) at F (F2) | C-y (3d) |
-| Mod2/ai2 | N-z (3d) | N-z (3d) | F-z (3d) at F (F2) | C-z (3d) |
-| Mod2/ai3 | T-z (s) | B-y (3d) | T-z (s) | W-z (s) |
+| Mod2/ai0 | N-x (3d) | N-x (3d) | N-x (3d) | C-x (3d) |
+| Mod2/ai1 | N-y (3d) | N-y (3d) | N-y (3d) | C-y (3d) |
+| Mod2/ai2 | N-z (3d) | N-z (3d) | N-z (3d) | C-z (3d) |
+| Mod2/ai3 | T-z (s) | B-y (3d) | T-z (s) (2b: F-z (s)) | W-z (s) |
 | Mod3/ai0 | not connected | not connected | **P** plate | **P** plate |
 
 - **(triax)** is the one 1 V/g triaxial: three inputs, one sensor.
@@ -112,14 +128,16 @@ The cables are laid out so that few move between setups.
   the three is a sensor of its own with its own serial number.
 - **(s)** is a single-axis PCB 393B05 on its own, vertical.
 
-Block 1 stays together on `Mod2/ai0` to `ai2` all day. The other three
+Block 1 stays together on `Mod2/ai0` to `ai2` all day, and stays at N from
+Setup 1 to Setup 2b. Eight IEPE inputs in the impact setups: three for the
+triaxial, one for the hammer, three for block 1, one for a single. The other three
 393B05s are singles in setup 1, a second block at B in setup 1b, and one
 single (on `Mod2/ai3`) in setups 2 and 3.
 
-**A label is a place, not a sensor.** N is block 1 (3d) in setups 1 and 1b,
-and the triaxial in setups 2, 2b and 3. In setup 3 every N channel is the
-triaxial, every C channel is a 393B05 on block 1, and W is a single. In the
-setup files each channel's orientation note names its unit.
+**A label is a place, not a sensor.** N at the shaker is block 1 (3d) in
+setups 1 to 2b. In setup 3 every N channel is the triaxial (at N2), every C
+channel is a 393B05 on block 1, and W is a single. In the setup files each
+channel's orientation note names its unit.
 
 In Setup 1 the triaxial's y axis is not connected: it was the smallest of the
 three on the shaker body in Phase 1, and the input is used for B.
@@ -189,34 +207,52 @@ where they are: `Mod1/ai3` is now B-x, `Mod2/ai3` is now B-y.
 | `ambient` | 2 min |
 | `operating: full` | 4 min or more |
 
-## Setup 2: `j6462_2_impact_shaker` (hammer at the shaker, shaker off)
+## Setup 2: `j6462_2_impact_shaker` (hammer on clear floor, shaker off)
 
-The triaxial comes off the shaker body onto the floor at N (y connected again
-on `Mod1/ai1`). The hammer goes on `Mod1/ai3`. Block 1 (3d) moves from N to F. One
-single (s) goes back to T on `Mod2/ai3`; the other two are put away. The plate goes on `Mod3/ai0`.
+Block 1 (3d) stays at N. The triaxial comes off the shaker body onto the floor
+at M, 12 in beyond E (y connected again on `Mod1/ai1`). The hammer goes on
+`Mod1/ai3`. One single (s, sn 84345) goes back to T on `Mod2/ai3`; the other
+two are put away. The plate goes on `Mod3/ai0`.
 
 One `ambient` sample of 2 min on the live page. Then the **Impact test** page:
 
-| Force from | At point | Tip | Hits |
-|---|---|---|---|
-| H | H1 | medium | 15 accepted |
-| H | H1 | hard | 15 accepted |
-| H | H1 | soft | 15 accepted |
-| P | D1 | | 10 drops |
+| Force from | At point | Tip | Hits | Force |
+|---|---|---|---|---|
+| H | E | medium | 15 accepted | **300 to 500 lbf** |
+| H | E | hard | 15 accepted | 300 to 500 lbf |
+| H | E | soft | 15 accepted | 300 to 500 lbf |
+| P | E | | 10 drops | |
+| H | F | medium | 15 accepted | 500 to 1500 lbf |
+| H | F | hard | 15 accepted | 500 to 1500 lbf |
+| H | F | soft | 15 accepted | 500 to 1500 lbf |
 
-- Hits 5 s apart, nobody moving between them. Aim for **500 to 1500 lbf**.
+- Hits 5 s apart, nobody moving between them.
+- **Hit softly at E.** Block 1 at N is 2 ft away and reads to +/-0.5 g only.
+  A hit left out as "at its range: N" was too hard.
 - After **Stop and check**, a set counts only if it says **enough** and the
-  coherence holds at N and at F over the band that tip is for (medium 25 to
+  coherence holds at M and at N over the band that tip is for (medium 25 to
   200 Hz, hard above 200 Hz, soft below 25 Hz). Otherwise take it again.
-- A hit left out as "at its range: F" or "T" was too hard for the 393B05s. Hit
-  less hard.
+- There is no sensor at F in this setup: mark the point and hit on the mark.
 - Plate: the person stands on it throughout. **Zero with this load**, then
   **Start sample**, drops 5 s apart, stay on until after Stop.
 
-**Setup 2b: `j6462_2b_impact_shaker_2ft`.** Stop the recording, move block 1
-from F to F2 (2 ft), start with this file, confirm, and repeat the medium and
-hard sets. Nothing else changes. This gives the decay at three distances
-(2 ft, F, 10 ft). Leave it out if time is short.
+## Setup 2b: `j6462_2b_impact_shaker_T` (hammer at T)
+
+Stop the recording, move the single from T to F (same cable, `Mod2/ai3`),
+start with this file, confirm. Nothing else moves.
+
+| Force from | At point | Tip | Hits | Force |
+|---|---|---|---|---|
+| H | T | medium | 15 accepted | 1000 to 2000 lbf |
+| H | T | hard | 15 accepted | 1000 to 2000 lbf |
+| H | T | soft | 15 accepted | 1000 to 2000 lbf |
+
+Coherence read at N. If it holds over a narrow band only, hit harder or take
+25 hits. The hit at T read at F here, against the hit at F read at T in
+Setup 2, shows whether reciprocity holds on this floor.
+
+If time is short, take the medium tip only. Without 2b the check rests on F
+alone.
 
 ## Setup 3: `j6462_3_chamber` (new position beside the chamber)
 
