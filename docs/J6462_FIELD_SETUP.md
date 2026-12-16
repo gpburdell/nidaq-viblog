@@ -34,7 +34,7 @@ running where it stands now (first two samples of Setup 3).
 | Sensor | Label | Reads to | Numbers in the files |
 |---|---|---|---|
 | One triaxial, about 1 V/g: **triax** | R on the shaker (setups 1, 1b), N on the floor (setups 2, 2b, 3) | about +/-5 g | x 1022.5281, y 939.7713, z 1083.3009 mV/g (owner's values) |
-| Six single-axis PCB 393B05, 10 V/g: **3d** on a block of three, **s** on its own | N, F, B, T, C, W | **+/-0.5 g** | 10000 mV/g, **nominal**; no serial numbers entered |
+| Six single-axis PCB 393B05, 10 V/g: **3d** on a block of three, **s** on its own | N, F, B, T, C, W | **+/-0.5 g** (0.48 to 0.50 g by sensor) | from the sheets, by serial number: see the table below |
 | Hammer PCB 086D50 | H | 5000 lbf | 1 mV/lbf, **nominal** |
 | Heel-drop plate on the NI 9237 | P | 1000 lbf | bench values of 2026-12-15, 2.5 V |
 
@@ -42,11 +42,25 @@ Chassis `cDAQ2`: `Mod1` and `Mod2` are the NI 9234s, `Mod3` the NI 9237. The
 plate is on `Mod3/ai0` in every impact setup and takes none of the eight
 accelerometer inputs.
 
-**Before the first recording,** on the setup form: put each 393B05's serial
-number and sensitivity from its sheet on its row, and the hammer's, in all
-five setups. A wrong sensitivity scales every result and nothing detects it.
-(With different serial numbers the form shows a block as three sensors. That
-is correct.)
+The six 393B05s are entered in all five setups with their serial numbers and
+sheet sensitivities, each on a fixed input:
+
+| Serial | Sensitivity | Where it is | Input |
+|---|---|---|---|
+| 84340 | 10.23 V/g | block 1, x | `Mod2/ai0` |
+| 84341 | 10.30 V/g | block 1, y | `Mod2/ai1` |
+| 84342 | 10.08 V/g | block 1, z | `Mod2/ai2` |
+| 84343 | 10.11 V/g | single: B (setup 1), B-z (setup 1b) | `Mod1/ai1` |
+| 84344 | 10.36 V/g | single: F (setup 1), B-x (setup 1b) | `Mod1/ai3` |
+| 84345 | 10.32 V/g | single: T (setups 1, 2, 2b), B-y (setup 1b), W (setup 3) | `Mod2/ai3` |
+
+**Before the first recording,** check each sensor's serial number against the
+input its cable is on. A sensor on another input reads up to 3 % off and
+nothing detects it: move the cable, or change the row on the setup form (in
+every setup that uses it). The hammer's serial number and sensitivity are
+still to be entered from its sheet, in the three impact setups. (The form
+shows a block as three sensors, since each has its own serial number. That is
+correct.)
 
 ## Points to mark
 
@@ -248,8 +262,10 @@ the force trace for flat tops.
 
 ## Not yet settled on this kit
 
-- The 393B05 and hammer sensitivities in the files are nominal until entered
-  from the sheets.
+- The hammer sensitivity in the files is nominal (1 mV/lbf) until entered from
+  its sheet. The 393B05s are entered from their sheets; which of the block's
+  three is x, y and z was taken in serial-number order and is to be checked
+  against the block.
 - The plate reads 1 to 2 % high, and its capacity is a working figure.
 - The delay between the NI 9234s and the NI 9237 has not been measured. It
   affects the phase of a plate FRF, not its magnitude or coherence.

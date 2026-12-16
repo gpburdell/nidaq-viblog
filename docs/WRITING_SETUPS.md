@@ -377,9 +377,13 @@ In `sessions/<date>_<time>_<site>/`:
 | `samples.jsonl` | the samples as they were started and stopped |
 | `raw/node_<index>/seg_*.parquet` | the raw data, in g and in the force unit, at `rate_hz` |
 | `impacts/<sample>/` | the hit check of a sample: `impacts.json`, `hits.csv`, `frf.csv` (magnitude, phase and coherence per accelerometer), `impacts.png` |
+| `export/` | made on request by `uv run nidaq-viblog export`: per sample one file with a time column and every channel under its sensor's name and unit (`N-Z (g)`, `H (lbf)`), and a text file saying what each column is. The simplest thing to read a sample from. |
 
 `node` is the module's `index`. A report finds a channel by node and input
-(`node 1, ai2`) and names it by label and axis (`N-Z`).
+(`node 1, ai2`) and names it by label and axis (`N-Z`). The raw files
+themselves carry no names or units (columns `t_ns`, `tick`, `ai0` ...), and a
+sample is a time range in `session.json`, not a folder: read a sample through
+`vibcore.io.read_samples` or from its exported file.
 
 ## 9. Before handing a setup over
 

@@ -68,7 +68,7 @@ nidaq:
     index: 2
     channels:
     - physical: ai0
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84340', sensitivity_mv_per_g: 10230}
       iepe: true
       coupling: ac
       axis: x
@@ -79,7 +79,7 @@ nidaq:
       distance_from: "hit point H2"
       orientation: "unit 3d; block: z up, x away from H2"
     - physical: ai1
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84341', sensitivity_mv_per_g: 10300}
       iepe: true
       coupling: ac
       axis: y
@@ -90,7 +90,7 @@ nidaq:
       distance_from: "hit point H2"
       orientation: "unit 3d; block: z up, x away from H2"
     - physical: ai2
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84342', sensitivity_mv_per_g: 10080}
       iepe: true
       coupling: ac
       axis: z
@@ -101,7 +101,7 @@ nidaq:
       distance_from: "hit point H2"
       orientation: "unit 3d; block: z up, x away from H2"
     - physical: ai3
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84345', sensitivity_mv_per_g: 10320}
       iepe: true
       coupling: ac
       axis: z
@@ -150,4 +150,4 @@ setup:
   - {name: N2, kind: accelerometer, where: "slab, 12 in from H2 toward the chamber", note: "beside the line if the wall is closer than 2 ft"}
   - {name: C, kind: accelerometer, where: "inside the existing anechoic chamber, on its floor", note: "EDIT: what it stands on, and the distance from H2"}
   - {name: W, kind: accelerometer, where: "building slab at the foot of the chamber wall, outside, facing H2", note: ""}
-  notes: "Setup 3. First, samples by hand on the live page with no hammer: 'ambient' (5 min, shaker off) and 'operating: full, shaker at its present place' (4 min, the operator runs the test): today's condition inside the chamber. Then the impact page: hammer sets at H2 (15 hits per tip), the plate at D2, and hammer sets at H3 if time allows. Note what C stands on (building slab, the chamber's own slab, a floated floor). Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Nominal, to be replaced from the sheets: every PCB 393B05 at 10000 mV/g with no serial number entered; the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."
+  notes: "Setup 3. First, samples by hand on the live page with no hammer: 'ambient' (5 min, shaker off) and 'operating: full, shaker at its present place' (4 min, the operator runs the test): today's condition inside the chamber. Then the impact page: hammer sets at H2 (15 hits per tip), the plate at D2, and hammer sets at H3 if time allows. Note what C stands on (building slab, the chamber's own slab, a floated floor). Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Each PCB 393B05 is entered with its serial number and sheet sensitivity: block of three 84340 (x), 84341 (y), 84342 (z) on Mod2 ai0-ai2; singles 84343 on Mod1/ai1, 84344 on Mod1/ai3, 84345 on Mod2/ai3. Put each sensor on the input that carries its serial number, or change the row. Nominal still: the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."

@@ -68,7 +68,7 @@ nidaq:
     index: 2
     channels:
     - physical: ai0
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84340', sensitivity_mv_per_g: 10230}
       iepe: true
       coupling: ac
       axis: x
@@ -79,7 +79,7 @@ nidaq:
       distance_from: "hit point H1"
       orientation: "unit 3d; block: z up, x away from H1"
     - physical: ai1
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84341', sensitivity_mv_per_g: 10300}
       iepe: true
       coupling: ac
       axis: y
@@ -90,7 +90,7 @@ nidaq:
       distance_from: "hit point H1"
       orientation: "unit 3d; block: z up, x away from H1"
     - physical: ai2
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84342', sensitivity_mv_per_g: 10080}
       iepe: true
       coupling: ac
       axis: z
@@ -101,7 +101,7 @@ nidaq:
       distance_from: "hit point H1"
       orientation: "unit 3d; block: z up, x away from H1"
     - physical: ai3
-      sensor: {model: PCB 393B05, sn: '', sensitivity_mv_per_g: 10000}
+      sensor: {model: PCB 393B05, sn: '84345', sensitivity_mv_per_g: 10320}
       iepe: true
       coupling: ac
       axis: z
@@ -149,4 +149,4 @@ setup:
   - {name: N, kind: accelerometer, where: "slab, 12 in from foot A on the line toward F", note: "z up, x toward F"}
   - {name: F2, kind: accelerometer, where: "slab, on the same line, 2 ft from foot A", note: ""}
   - {name: T, kind: accelerometer, where: "slab, the Phase 1 floor point, about 10 ft from the shaker", note: "ties this visit to Phase 1"}
-  notes: "Setup 2b (the far block moved to 2 ft, nothing else), shaker off. The 1 V/g triaxial comes off the shaker body onto the floor at N (same cables, Mod1 ai0-ai2; y is connected again on ai1); the hammer takes Mod1/ai3; the block moves from N to the far point. Impact page: hammer sets of 15 hits per tip (medium, hard, soft), 500 to 1500 lbf; then the plate, 10 drops. One 'ambient' sample of 2 min. The 393B05s read to +/-0.5 g only: hit less hard if F or T is left out as 'at its range'. Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Nominal, to be replaced from the sheets: every PCB 393B05 at 10000 mV/g with no serial number entered; the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."
+  notes: "Setup 2b (the far block moved to 2 ft, nothing else), shaker off. The 1 V/g triaxial comes off the shaker body onto the floor at N (same cables, Mod1 ai0-ai2; y is connected again on ai1); the hammer takes Mod1/ai3; the block moves from N to the far point. Impact page: hammer sets of 15 hits per tip (medium, hard, soft), 500 to 1500 lbf; then the plate, 10 drops. One 'ambient' sample of 2 min. The 393B05s read to +/-0.5 g only: hit less hard if F or T is left out as 'at its range'. Units: 'triax' is the 1 V/g triaxial (three inputs, one sensor); '3d' is a single-axis PCB 393B05 mounted on a block of three; 's' is a PCB 393B05 on its own. Each channel's orientation note names its unit. Each PCB 393B05 is entered with its serial number and sheet sensitivity: block of three 84340 (x), 84341 (y), 84342 (z) on Mod2 ai0-ai2; singles 84343 on Mod1/ai1, 84344 on Mod1/ai3, 84345 on Mod2/ai3. Put each sensor on the input that carries its serial number, or change the row. Nominal still: the hammer at 1 mV/lbf. The 1 V/g triaxial has the owner's values. EDIT every distance and 'where' to what is measured on the floor."

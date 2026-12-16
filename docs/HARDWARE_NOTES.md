@@ -210,3 +210,11 @@ Still open: a clipped hit on hardware, the module delay, the plate reading
 1 to 2 % high, the plate's own capacity and bridge resistance, and the
 calibrated sensitivities of the spare triaxial and the hammer (nominal values
 are in `bench_frf.yaml`), and the x and y axes on the calibrator.
+
+Later the same day, session `20261215_190232_bench_frf` (one hammer set, two
+heel-drop sets): the reading of its FRFs is in
+`NOTE_HEEL_DROP_FRF_20261215.md`. In short: at the near triaxial the floor
+reads as a spring of about 120 to 180 kip/in from 4 to 40 Hz, plate and hammer
+agree in magnitude within a factor of 1.5 and in phase within about 10 degrees
+up to 50 Hz, which puts the delay between the NI 9237 and the NI 9234 under
+about 0.5 ms if both were struck at about the same place.

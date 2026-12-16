@@ -44,6 +44,7 @@ orientation.
 | `docs/GETTING_STARTED_FRF.md` | **Start here for impact tests:** hammer or heel-drop plate, from the chassis check to the FRF of each set of hits |
 | `docs/WRITING_SETUPS.md` | How to write a setup file (which sensor on which input, field notes), key by key, with the rules, the kit's numbers and examples in `docs/setup_examples/` |
 | `docs/SETUPS.md`, `docs/IMPACT_TEST.md` | The setup form and the impact test page |
+| `docs/NOTE_HEEL_DROP_FRF_20261215.md` | A worked reading of a heel-drop FRF: why it slopes up (the floor as a spring), where the modes are, plate against hammer |
 | `docs/GETTING_STARTED.md` | **Start here for monitoring:** start the monitor on the chassis (sensor table, trigger, viewer), and the reports |
 | `docs/QUICKSTART_FLOOR.md` | A floor's comfort: heel-drop test, samples, reports (`floor_human.yaml`) |
 | `docs/ARCHITECTURE.md` | Reuse strategy, wireless→wired concept mapping, NidaqSource design |
@@ -77,6 +78,10 @@ uv run nidaq-viblog samples                  # the samples and heel-drop tests o
 uv run nidaq-viblog heeldrop                 # a heel-drop test's report, written again
 uv run python -m viblog.compare_samples sessions/<dir> s003 s004   # two samples side by side
 uv run nidaq-viblog impacts                  # hit check of the last impact sample (hammer, plate)
+uv run nidaq-viblog session-report           # session_report.html: what a session holds, sensor
+                                             # by sensor and sample by sample, with plots
+uv run nidaq-viblog export                   # the samples of a session as single files: named
+                                             # columns with units, and what each column is
 uv run nidaq-viblog check-setup              # check the files in setups/ without the chassis
 ```
 
@@ -124,6 +129,10 @@ src/nidaq_viblog/
   config.py        wired YAML → (viblog SessionConfig, NidaqConfig) + validation
   backends.py      ReaderBackend: NidaqmxBackend (real, lazy nidaqmx) + SimBackend
   nidaq_source.py  NidaqSource — viblog SweepSource over one DAQmx task
+  htmlreport.py    impacts.html (a hit check as a page) and session_report.html
+                   (what a session holds: setup, sensors, samples, plots)
+  export.py        a sample as one file that stands on its own (csv, parquet, mat)
+                   with a text file describing its columns
   setups.py        a setup (sensor table + field notes) as the form's document
                    and as the YAML a run takes; checks; comparison with the
                    chassis and with the recording that is running

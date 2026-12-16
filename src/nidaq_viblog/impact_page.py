@@ -145,6 +145,42 @@ def add_routes(app: FastAPI, sessions_root: str | Path, ctl_port: int) -> None:
             log.exception("impact context failed")
             return {"ok": False, "error": f"{type(e).__name__}: {e}", "sessions": []}
 
+    def _said(text: str, status: int = 404) -> HTMLResponse:
+        import html
+        return HTMLResponse(f"<p style='font:15px system-ui;margin:30px'>{html.escape(text)}</p>",
+                            status_code=status)
+
+    @app.get("/api/impact/report", response_class=HTMLResponse)
+    def impact_report(session: str = "", sample: str = ""):
+        """The report of a hit check, as it lies in the session folder."""
+        from nidaq_viblog import htmlreport
+        sdir, _, why = _pick_session(root, ctl_port, session)
+        if sdir is None:
+            return _said(why)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", sample or ""):
+            return _said("no sample named")
+        path = sdir / "impacts" / sample / "impacts.html"
+        if not path.is_file():
+            return _said(f"Sample {sample} of {sdir.name} has no report yet: check it on the "
+                         "impact page first.")
+        # on disk it refers to plotly.min.js in the session folder; here the service has it
+        return path.read_text(encoding="utf-8").replace(
+            f'src="../../{htmlreport.PLOTLY_FILE}"', 'src="/plotly.min.js"')
+
+    @app.get("/api/impact/session-report", response_class=HTMLResponse)
+    def session_report(session: str = "", tz: str = ""):
+        """What a session holds, written into its folder and shown."""
+        from nidaq_viblog import htmlreport
+        sdir, _, why = _pick_session(root, ctl_port, session)
+        if sdir is None:
+            return _said(why)
+        try:
+            return htmlreport.write_session_report(sdir, tz or None).read_text(encoding="utf-8")
+        except Exception as e:  # noqa: BLE001 - say it in the tab, keep the service up
+            log.exception("session report failed")
+            return _said(f"The report of {sdir.name} could not be made: "
+                         f"{type(e).__name__}: {e}", 500)
+
     @app.get("/api/impact/result")
     def impact_result(session: str = "", sample: str = "", force: str = "",
                       min_force: float = 50.0, target: int = impacts.TARGET_HITS,

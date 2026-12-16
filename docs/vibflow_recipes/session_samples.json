@@ -1,0 +1,29 @@
+{
+  "vibflow": 1,
+  "name": "Session samples: time history and narrowband spectrum",
+  "description": "Every sample of a logger session, sensor by sensor: the time history, the amplitude spectrum, and a table of channel statistics.",
+  "nodes": [
+    {"id": "session", "type": "source.session", "pos": [0, 0], "params": {"shortest": 0.0, "order": "sample"}},
+    {"id": "summary", "type": "analyse.record", "pos": [240, -200]},
+    {"id": "stats", "type": "analyse.stats", "pos": [240, -100]},
+    {"id": "history", "type": "output.plot", "pos": [240, 0], "params": {"time_axis": "seconds"}},
+    {"id": "spectrum", "type": "analyse.spectrum", "pos": [240, 120], "params": {"df": 0.25, "amplitude": "peak"}},
+    {"id": "spectrum_plot", "type": "output.plot", "pos": [480, 120], "params": {"x_scale": "log", "y_scale": "log", "x_from": 1.0, "x_to": 1000.0}},
+    {"id": "workbook", "type": "output.workbook", "pos": [720, -150], "params": {"path": "session_samples.xlsx"}},
+    {"id": "report", "type": "output.report", "pos": [720, 60], "params": {"path": "session_samples.pdf"}}
+  ],
+  "edges": [
+    ["session.samples", "summary.recording"],
+    ["session.samples", "stats.recording"],
+    ["session.samples", "history.data"],
+    ["session.samples", "spectrum.recording"],
+    ["spectrum.out", "spectrum_plot.data"],
+    ["session.table", "workbook.tables"],
+    ["summary.out", "workbook.tables"],
+    ["stats.out", "workbook.tables"],
+    ["session.table", "report.pages"],
+    ["history.out", "report.pages"],
+    ["spectrum_plot.out", "report.pages"],
+    ["stats.out", "report.pages"]
+  ]
+}

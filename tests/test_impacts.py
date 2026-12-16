@@ -416,3 +416,162 @@ def test_a_hammer_record_is_read_as_before() -> None:
     assert r["settings"]["baseline_s"] == 0.0 and r["settings"]["force_window_s"] == 0.03
     assert r["settings"]["pretrigger_s"] == 0.05 and r["hits"][0]["standing"] is None
     assert "standing" not in impacts.text(r)
+
+
+# --------------------------------------------------------------------------- #
+# A sample as a file that stands on its own (`nidaq-viblog export`)
+# --------------------------------------------------------------------------- #
+def test_a_sample_is_exported_as_one_file_with_named_columns_and_units(run, tmp_path) -> None:
+    import polars as pl
+
+    from nidaq_viblog import export
+    session, _ = run
+    assert cli.main(["export", str(session), "--out", str(tmp_path)]) == 0
+    data = tmp_path / f"{session.name}_s001.csv"
+    df = pl.read_csv(data)
+    assert df.columns == ["Time (s)", "N-X (g)", "N-Y (g)", "N-Z (g)", "H (lbf)",
+                          "F-X (g)", "F-Y (g)", "F-Z (g)", "W-Z (g)"]
+    # the values of the hit check, row for row, on a time column of 1/5120 s steps
+    _, channels, fs = impacts.read_sample(session, "s001")
+    by_key = {c.key: c.values for c in channels}
+    assert df.height == by_key["H"].size
+    assert np.allclose(np.diff(df["Time (s)"].to_numpy()), 1 / fs, atol=1e-12)
+    assert np.allclose(df["H (lbf)"].to_numpy(), by_key["H"], rtol=1e-6, atol=1e-6)
+    assert np.allclose(df["N-Z (g)"].to_numpy(), by_key["N-z"], rtol=1e-6, atol=1e-9)
+
+    said = (tmp_path / f"{session.name}_s001.txt").read_text(encoding="utf-8")
+    assert "Test name     impact: medium @ S" in said and "Location      shaker room" in said
+    assert "Missing       none" in said and "at 5120 samples a second" in said
+    hammer = next(line for line in said.splitlines() if line.strip().startswith("H (lbf)"))
+    assert "force" in hammer and "0.98 mV/lbf" in hammer and "cDAQ1Mod1/ai3" in hammer
+    assert " 9 " in hammer                                  # its serial number
+    near = next(line for line in said.splitlines() if line.strip().startswith("N-Z (g)"))
+    assert "1000 mV/g" in near and "+/-5 g" in near and near.rstrip().endswith("N")
+
+    # vibcore reads the file as one recording, force and responses together, in
+    # their units: what vibflow's impact_frf recipe needs
+    from vibcore.io import read
+    rec = read(data)[0]
+    assert rec.force_channels() == ["H"] and rec.channels["H"].source_unit == "lbf"
+    assert rec.fs == pytest.approx(5120.0)
+    assert float(np.max(rec.channels["H"].as_unit("lbf"))) == pytest.approx(800.0, rel=0.03)
+    assert rec.channels["N-Z"].source_unit == "g"
+
+    # the other formats hold the same table
+    table = export.read_table(session, "s001")
+    pq_file, _ = export.write(table, tmp_path, "parquet")
+    import pyarrow.parquet as pq
+    schema = pq.read_schema(pq_file)
+    assert schema.names == df.columns
+    assert b"impact: medium @ S" in schema.metadata[b"description"]
+    mat_file, _ = export.write(table, tmp_path, "mat")
+    from scipy.io import loadmat
+    mat = loadmat(mat_file, squeeze_me=True)
+    assert list(mat["names"]) == ["N-X", "N-Y", "N-Z", "H", "F-X", "F-Y", "F-Z", "W-Z"]
+    assert list(mat["units"])[3] == "lbf" and mat["data"].shape == (df.height, 8)
+    assert float(mat["fs"]) == 5120.0
+
+
+def test_an_export_says_what_is_missing_and_refuses_what_is_not_there(run, tmp_path, capsys) -> None:
+    import shutil
+
+    import polars as pl
+
+    from nidaq_viblog import export
+    session, _ = run
+    copy = tmp_path / session.name
+    shutil.copytree(session, copy)
+    # three instants lost on module 2 in the middle of the sample
+    seg = sorted((copy / "raw" / "node_2").glob("seg_*.parquet"))[1]
+    df = pl.read_parquet(seg)
+    pl.concat([df[:100], df[103:]]).write_parquet(seg)
+    table = export.read_table(copy, "s001")
+    assert table.missing == 3
+    steps = np.rint(np.diff(table.time) * table.fs).astype(int)
+    assert steps.max() == 4 and (steps == 4).sum() == 1      # the time column jumps there
+    assert all(c.values.size == table.time.size for c in table.columns)
+    assert "Missing       3 instants" in export.describe(table)
+
+    assert cli.main(["export", str(session), "--sample", "s007", "--out", str(tmp_path)]) == 2
+    assert "no finished sample s007" in capsys.readouterr().err
+    assert cli.main(["export", str(tmp_path / "nothing")]) == 2
+
+
+# --------------------------------------------------------------------------- #
+# The reports as HTML: a hit check, and what a session holds
+# --------------------------------------------------------------------------- #
+def test_a_hit_check_is_written_as_a_page_too(run, tmp_path) -> None:
+    from nidaq_viblog import htmlreport
+    session, _ = run
+    assert cli.main(["impacts", str(session), "--target", "3"]) == 0
+    page = (session / "impacts" / "s001" / "impacts.html").read_text(encoding="utf-8")
+    assert "Impact check: sample s001, impact: medium @ S" in page
+    assert 'class="verdict good">ENOUGH' in page and "shaker room" in page
+    # FRF magnitude, phase, coherence, displacement per force, pulses, force spectrum
+    assert page.count('<div class="plot"') == 6
+    assert "FRF magnitude, H1 (g/lbf)" in page and "N-z" in page
+    assert "FRF phase (degrees)" in page and "(in/lbf)" in page
+
+    # displacement per force is the FRF over (2 pi f)^2, in inches for g per lbf
+    assert htmlreport._displacement_per_force("g/lbf") == (386.0886, "in/lbf")
+    assert htmlreport._displacement_per_force("g/N") == (9.80665, "m/N")
+    assert htmlreport._displacement_per_force("in/s/lbf") is None
+    # a phase curve is broken where it wraps, and nowhere else
+    assert htmlreport._phase_trace([1, 2, 3, 4], [170.0, -175.0, -160.0, -120.0]) == (
+        [1, 2, 2, 3, 4], [170.0, None, -175.0, -160.0, -120.0])
+    # the plotting script is in the session folder once, not in every report
+    assert f'src="../../{htmlreport.PLOTLY_FILE}"' in page and len(page) < 3_000_000
+    assert (session / htmlreport.PLOTLY_FILE).stat().st_size > 1_000_000
+    # written somewhere else, the page carries the script itself
+    assert cli.main(["impacts", str(session), "--target", "3", "--out", str(tmp_path)]) == 0
+    alone = (tmp_path / "impacts.html").read_text(encoding="utf-8")
+    assert "../../" not in alone and len(alone) > 3_000_000
+
+    # a check that found no hit still says so on a page
+    chosen, channels, fs = impacts.read_sample(session, "s001")
+    none = impacts.check(chosen, channels, fs, min_force=50_000.0)
+    files = impacts.write(none, tmp_path / "none")
+    said = (tmp_path / "none" / "impacts.html").read_text(encoding="utf-8")
+    assert files[-1].name == "impacts.html" and 'class="verdict bad">NO HIT FOUND' in said
+    assert '<div class="plot"' not in said and "there is no FRF" in said
+
+
+def test_the_session_report_says_what_the_session_holds(run, tmp_path) -> None:
+    from nidaq_viblog import htmlreport, setup_page
+    session, _ = run
+    assert cli.main(["impacts", str(session), "--target", "3"]) == 0
+    out = tmp_path / "report.html"
+    assert cli.main(["session-report", str(session), "--out", str(out)]) == 0
+    page = out.read_text(encoding="utf-8")
+    assert f"<h1>Session {session.name}</h1>" in page and "simulated" in page
+    for said in ("cDAQ1Mod1", "5120 samples a second", "0.98 mV/lbf", "N-Z (g)", "H (lbf)",
+                 "Sample s001: impact: medium @ S", "shaker room",
+                 "Time history, accelerometers (g)", "Time history, force channels, as read",
+                 "Narrowband spectrum over the whole sample", "Hit check of this sample",
+                 'href="impacts/s001/impacts.html"', "ENOUGH"):
+        assert said in page, said
+    assert "no stop record" not in page                 # this run was stopped properly
+    assert page.count('<div class="plot"') == 3         # two time histories and a spectrum
+    assert "<script src=" not in page                   # one file: the script is inside
+
+    # a long trace is drawn as the smallest and largest of each stretch, losing no peak
+    t = np.arange(100_000) / 5120.0
+    v = np.zeros(t.size)
+    v[41_234], v[77_777] = 3.5, -2.25
+    x, y = htmlreport._envelope(t, v)
+    assert len(x) == len(y) == 2 * htmlreport.BUCKETS and max(y) == 3.5 and min(y) == -2.25
+    assert x[y.index(3.5)] == pytest.approx(41_234 / 5120.0)
+
+    # the same two pages from the service, for the links on the impact page
+    client = TestClient(setup_page.create_app(ctl_port=_free_port(), sessions_root=session.parent,
+                                              setups_root=tmp_path))
+    got = client.get("/api/impact/report", params={"session": session.name, "sample": "s001"})
+    assert got.status_code == 200 and 'src="/plotly.min.js"' in got.text
+    assert "../../" not in got.text
+    assert client.get("/api/impact/report",
+                      params={"session": session.name, "sample": "s009"}).status_code == 404
+    got = client.get("/api/impact/session-report", params={"session": session.name})
+    assert got.status_code == 200 and "Sample s001: impact: medium @ S" in got.text
+    assert (session / htmlreport.SESSION_REPORT).is_file()
+    impact_page = client.get("/impact").text
+    assert 'id="sessionReport"' in impact_page and "/api/impact/report?session=" in impact_page

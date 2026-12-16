@@ -38,7 +38,10 @@ The same check can be made of any sample of the session, or of an earlier
 session (**Session**), from the list at the foot of the page. It is the check
 of `nidaq-viblog impacts`, and it writes the same files to
 `<session>/impacts/<sample>/`: `impacts.json`, `hits.csv`, `frf.csv`
-(magnitude, phase and coherence of every accelerometer) and `impacts.png`.
+(magnitude, phase and coherence of every accelerometer), `impacts.png` and
+`impacts.html`, the check as a page. **Open this check as a report** under the
+result opens that page in a tab; **Session report** above the list of samples
+makes one page of the whole session (`docs/GETTING_STARTED_FRF.md`, step 12).
 
 ## Reading the peaks and the damping
 
@@ -52,6 +55,27 @@ of `nidaq-viblog impacts`, and it writes the same files to
   neighbouring peak is in the way.
 - With few hits coherence reads high by chance. Three hits show that the chain
   works; for an FRF to use, take the number of hits wanted.
+
+## Is it a mode, or only the floor as a spring?
+
+The FRF is acceleration per force, and that climbs with frequency even when
+nothing resonates: a floor that only deflects under the load (a spring) gives
+a curve that rises as frequency squared, four times per doubling. A slab on
+the ground, or a point close to the hit, reads like that over the whole band.
+Two more plots tell the two apart:
+
+- **Phase.** For an accelerometer axis that points up and a force that pushes
+  down: near 0 degrees the floor acts as a spring, at a mode the phase passes
+  through -90, and past it the phase ends near -180 (the floor acts as a
+  mass). For an axis that points down, add 180. Phase means nothing where the
+  coherence is poor.
+- **Displacement per force**, the same FRF divided by (2 pi f) squared, in
+  in/lbf (m/N where the force is in newtons). It is level where the floor
+  acts as a spring, and the stiffness there is one over the value (1e-5 in/lbf
+  is 100 kip/in). A mode stands up as a peak, and past it the curve falls.
+
+A worked case with its numbers (the bench heel drop of 2026-12-15, plate
+against hammer) is in `docs/NOTE_HEEL_DROP_FRF_20261215.md`.
 
 ## Limits
 

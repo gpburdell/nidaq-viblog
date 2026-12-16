@@ -15,6 +15,12 @@ Commands:
     nidaq-viblog heeldrop [session]                    a heel-drop test's report, written again
     nidaq-viblog impacts [session]                     hit check of an impact sample (hammer,
                                                        force plate): accepted hits, coherence
+    nidaq-viblog session-report [session]              session_report.html: what the session
+                                                       holds, sensor by sensor and sample by
+                                                       sample, with time histories and spectra
+    nidaq-viblog export [session] [--sample s003]      samples as files that stand on their
+                                                       own: named columns with units, and a
+                                                       text file saying what each is
     nidaq-viblog check-setup [setups/x.yaml ...]       check setup files without the chassis:
                                                        the channel table, errors, warnings
     nidaq-viblog init-config bench.yaml                write a commented config template
@@ -172,6 +178,12 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "impacts":
         from nidaq_viblog.impacts import main as impacts_main
         return impacts_main(argv[1:])
+    if argv and argv[0] == "session-report":
+        from nidaq_viblog.htmlreport import main as report_main
+        return report_main(argv[1:])
+    if argv and argv[0] == "export":
+        from nidaq_viblog.export import main as export_main
+        return export_main(argv[1:])
     if argv and argv[0] == "check-setup":
         from nidaq_viblog.setups import main as setups_main
         return setups_main(argv[1:])
@@ -212,6 +224,11 @@ def main(argv: list[str] | None = None) -> int:
                                    "coherent band, enough or repeat "
                                    "(see: nidaq-viblog impacts --help)")
 
+    sub.add_parser("session-report", help="write session_report.html: what a session holds "
+                                          "(see: nidaq-viblog session-report --help)")
+    sub.add_parser("export", help="write samples as files that stand on their own: named "
+                                  "columns with units, and what each column is "
+                                  "(see: nidaq-viblog export --help)")
     sub.add_parser("check-setup", help="check setup files without the chassis: channel "
                                        "table, errors, warnings "
                                        "(see: nidaq-viblog check-setup --help)")

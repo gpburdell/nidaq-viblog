@@ -481,7 +481,7 @@ def text(result: dict) -> str:
 
 
 def write(result: dict, out: Path) -> list[Path]:
-    """impacts.json, hits.csv, frf.csv and impacts.png in *out*."""
+    """impacts.json, hits.csv, frf.csv, impacts.png and impacts.html in *out*."""
     out.mkdir(parents=True, exist_ok=True)
     frf = result.get("_frf")
     doc = {k: v for k, v in result.items() if k != "_frf"}
@@ -508,6 +508,8 @@ def write(result: dict, out: Path) -> list[Path]:
                             *[f"{np.degrees(np.angle(frf.H[k][i])):.2f}" for k in keys],
                             *[f"{frf.coherence[k][i]:.4f}" for k in keys]])
         files.append(_figure(result, frf, out / "impacts.png"))
+    from nidaq_viblog import htmlreport          # here: it imports this module
+    files.append(htmlreport.write_impact_report(result, out))
     return files
 
 

@@ -123,13 +123,21 @@
   </div>
   <div class="plots">
     <div class="plotbox" id="pFrf"></div><div class="plotbox" id="pCoh"></div>
+    <div class="plotbox" id="pPhase"></div><div class="plotbox" id="pDisp"></div>
     <div class="plotbox" id="pPulse"></div><div class="plotbox" id="pForce"></div>
   </div>
+  <div class="mut" id="reading" style="margin-top:6px">Acceleration per force climbs with frequency even when nothing
+    resonates. To find a mode look at the other two: the phase (axis up, force down) is near 0 where the floor acts as
+    a spring, passes through &minus;90 at a mode and ends near &plusmn;180; displacement per force is level where the
+    floor acts as a spring (its stiffness is one over the value) and stands up as a peak at a mode.</div>
   <div class="mut" id="files" style="margin-top:8px"></div>
 </div>
 
 <div class="panel">
   <h2>Samples of this session <small>check any of them again</small></h2>
+  <div class="row"><a id="sessionReport" target="_blank" href="/api/impact/session-report">Session report &#8599;</a>
+    <span class="mut">one page of what this session holds: setup, sensors, field notes, and every sample with its
+      time history, narrowband spectrum and hit check. It is written into the session folder as session_report.html.</span></div>
   <table id="samples"></table>
 </div>
 
@@ -395,8 +403,14 @@ function draw(d) {
       h("td", {}, x.coherent.from_hz ? `${sig(x.coherent.from_hz)} to ${sig(x.coherent.to_hz)} Hz (${x.coherent.bands_ok} of ${x.coherent.bands} bands)` : "nowhere"),
       h("td", {}, `${sig(x.peak)} ${x.unit}` + (x.share_of_range != null ? ` = ${(100 * x.share_of_range).toFixed(0)} % of range` : "")),
       h("td", {}, (x.modes || []).map(modeText).join(", ") || "none"))));
-  $("files").textContent = d.files && d.files.length ? `Written to ${d.folder}: impacts.json, hits.csv, frf.csv, impacts.png` : "";
-  for (const id of ["pFrf", "pCoh", "pPulse", "pForce"]) Plotly.purge(id);
+  const report = document.createElement("a");
+  report.href = `/api/impact/report?session=${encodeURIComponent(d.session)}&sample=${encodeURIComponent(r.sample)}`;
+  report.target = "_blank";
+  report.textContent = "Open this check as a report \u2197";
+  $("files").replaceChildren(...(d.files && d.files.length
+    ? [report, document.createTextNode(`  (a page to print or hand over). Written to ${d.folder}: impacts.html, impacts.json, hits.csv, frf.csv, impacts.png`)]
+    : []));
+  for (const id of ["pFrf", "pCoh", "pPhase", "pDisp", "pPulse", "pForce"]) Plotly.purge(id);
   if (!c) return;
   const xa = { type: $("xaxis").value, title: { text: "Hz", font: { size: 11 } } };
   const base = { height: 330, margin: { l: 70, r: 10, t: 34, b: 40 }, legend: { orientation: "h", y: 1.16, font: { size: 10 } } };
@@ -410,6 +424,20 @@ function draw(d) {
       line: { color: COLORS[i % COLORS.length], width: 1.1 } })).concat([{ x: [c.f_hz[0], c.f_hz[c.f_hz.length - 1]],
       y: [s.min_coherence, s.min_coherence], mode: "lines", showlegend: false, line: { color: "#888", width: 1, dash: "dash" } }]),
     { ...base, title: { text: "Coherence", font: { size: 13 } }, xaxis: xa, yaxis: { range: [0, 1.02] } }, PLOT_CFG);
+  // phase: the line is broken where it wraps, so that no stroke crosses the plot
+  Plotly.react("pPhase", keys.map((k, i) => {
+      const x = [], y = [], p = c.responses[k].phase_deg;
+      p.forEach((v, j) => { if (j && Math.abs(v - p[j - 1]) > 180) { x.push(c.f_hz[j]); y.push(null); } x.push(c.f_hz[j]); y.push(v); });
+      return { x, y, name: k, mode: "lines", line: { color: COLORS[i % COLORS.length], width: 1.1 } }; }),
+    { ...base, title: { text: "FRF phase (degrees)", font: { size: 13 } },
+      xaxis: xa, yaxis: { range: [-190, 190], tickvals: [-180, -90, 0, 90, 180], title: { text: "degrees", font: { size: 11 } } } }, PLOT_CFG);
+  // displacement per force: the same FRF over (2 pi f)^2, level where the floor is a spring
+  const per = ru === "g/lbf" ? [386.0886, "in/lbf"] : ru === "g/N" ? [9.80665, "m/N"] : null;
+  if (per) Plotly.react("pDisp", keys.map((k, i) => ({ x: c.f_hz, name: k, mode: "lines",
+      y: c.responses[k].magnitude.map((m, j) => c.f_hz[j] > 0 ? m * per[0] / (2 * Math.PI * c.f_hz[j]) ** 2 : null),
+      line: { color: COLORS[i % COLORS.length], width: 1.1 } })),
+    { ...base, title: { text: `Displacement per force (${per[1]})`, font: { size: 13 } },
+      xaxis: xa, yaxis: { type: "log", exponentformat: "e", title: { text: per[1], font: { size: 11 } } } }, PLOT_CFG);
   Plotly.react("pPulse", c.pulses.map((p) => ({ x: p.t_ms, y: p.force, mode: "lines", name: `hit ${p.hit}`,
       line: { color: p.used ? COLORS[0] : "#999", width: p.used ? 1.1 : 0.9, dash: p.used ? "solid" : "dot" } })),
     { ...base, showlegend: false, title: { text: `Force pulses (${r.accepted} accepted of ${r.hits.length}; grey dotted: not used)`, font: { size: 13 } },
@@ -422,6 +450,7 @@ function draw(d) {
 
 function renderSamples() {
   const samples = (ctx && ctx.ok && ctx.samples) || [];
+  $("sessionReport").href = "/api/impact/session-report" + (ctx && ctx.session ? `?session=${encodeURIComponent(ctx.session)}` : "");
   $("samples").replaceChildren(
     h("tr", {}, h("th", {}, "sample"), h("th", {}, "name"), h("th", {}, "at"), h("th", {}, "length"), h("th", {}, "")),
     ...samples.slice().reverse().map((s) => h("tr", {}, h("td", {}, s.id), h("td", {}, s.test_name), h("td", {}, s.location),

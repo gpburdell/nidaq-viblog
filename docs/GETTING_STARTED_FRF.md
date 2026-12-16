@@ -33,6 +33,31 @@ Words used below: a **setup** is one arrangement of sensors, kept as a file in
 `sessions\`. A **sample** is a stretch of a session that is kept as raw data,
 between Start and Stop: one set of hits is one sample (`s001`, `s002` ...).
 
+### The rule that holds it together: one recording, one setup
+
+The recording reads the setup file **once, when it starts**. From then until
+Ctrl+C it records with that sensor table, whatever is changed on the form or
+on the floor. So:
+
+| You want to | Do |
+|---|---|
+| Use another setup (other sensors, other inputs, hammer instead of plate) | Stop the recording. Move the sensors. Start it with that setup's file. A new session folder. |
+| Take another sample with the same sensors in the same places | Nothing to restart. Start sample again. |
+| Add to the field notes (where a point is, what was seen) | Edit and **Save** on the setup page, recording running or not. The notes also go into the running session, as `setup_edited.yaml`. |
+| Correct a sensor row (serial number, sensitivity, input, position) | Edit and **Save**, then **stop and start the recording**. Until then the recording, and what the session says of itself, are as before. The setup page says so when a save differs from what is running. |
+
+A day of several setups is: start, confirm, record samples, stop; next setup,
+start, confirm, record, stop. The pages (window 1) stay up throughout.
+
+**The trap.** Moving a sensor or a cable while the recording runs. The data is
+then recorded under the old arrangement's names and sensitivities, the session
+says the old arrangement, and nothing can detect it afterwards. Stop first.
+
+The setup page is an editor, and meant to be used at the site: every setup
+prepared beforehand has distances and serial numbers to fill in once the
+sensors are down. Do that **before** starting the recording of that setup, so
+that the session is started with the right table.
+
 ## 1. Once on a computer
 
 1. The three checkouts sit side by side, because each finds the next by a
@@ -165,7 +190,12 @@ Open **Impact test ↗**.
    - per accelerometer: the band in which the coherence holds, the largest
      response as a share of the sensor's range, and the peaks of the FRF with
      their damping;
-   - plots: FRF magnitude, coherence, the force pulses, the force spectrum.
+   - plots: FRF magnitude, coherence, phase, displacement per force, the
+     force pulses, the force spectrum. Acceleration per force climbs with
+     frequency even when nothing resonates (a floor acting as a spring rises
+     as frequency squared), so look for a mode in the other two: the phase
+     passes through -90 degrees (axis up, force down), and displacement per
+     force, level where the floor is a spring, stands up as a peak.
 6. If it says repeat, or a peak you need lies outside the coherent band, take
    the set again (a new sample). Nothing is overwritten.
 
@@ -191,21 +221,42 @@ hundred Hz. Peaks above the reach of the force are not reported.
 
 ## 10. Changing the setup
 
-1. **Ctrl+C in window 2.** Wait for the summary lines.
-2. Move the sensors.
-3. On the setup page: open the setup to start from, change it, give it a new
-   name, **Save**.
-4. Window 2: the new command. Wait for OK. **Confirm** again (step 6).
+1. If a sample is open, stop it on the page.
+2. **Ctrl+C in window 2.** Wait for the summary lines (`Session: ...`, then a
+   line a module with `0 missing`).
+3. Move the sensors and cables.
+4. On the setup page: **Open** the next setup (one prepared beforehand, or the
+   one to start from under a new name). Put in what is now known: serial
+   numbers, sensitivities, positions, distances. **Check**, **Save**.
+5. Window 2: the command the form shows for that setup,
+   `uv run nidaq-viblog run --config setups\<name>.yaml`. Wait for OK on every
+   module.
+6. **Confirm** again (step 6), with the tap test. The cables have just been
+   moved: this is when one ends up on the wrong input.
 
 Each start is a new session folder, with a copy of the setup it was started
-with.
+with (`setup.yaml`). The folder is named by the time and the site, not by the
+setup: the setup's name is in the session report (step 12).
+
+A setup prepared beforehand can be checked at any time, recording running or
+not: `uv run nidaq-viblog check-setup` says for every file in `setups\`
+whether it can be run and prints its channel table.
 
 ## 11. Stopping
 
-1. If a sample is open, stop it on the page first.
-2. **Ctrl+C in window 2.** This stops cleanly. Do not close the window
-   instead.
-3. Ctrl+C in window 1 when the pages are no longer needed.
+1. If a sample is open, stop it on the page first. A sample that is open when
+   the recording stops may be cut short.
+2. **Ctrl+C in window 2**, once. This stops cleanly: the last data is written
+   and the session gets its stop record. Do not close the window instead, and
+   do not end the program from Task Manager: the session is then left without
+   a stop record, and its last sample can be missing from the lists.
+3. Ctrl+C in window 1 when the pages are no longer needed. Leaving it running
+   between setups is fine.
+
+Before leaving a setup, look at its session once:
+`uv run nidaq-viblog session-report` (step 12) writes one page with every
+sample of it. A sample that is missing or empty shows there, while the sensors
+are still in place.
 
 ## 12. What is on disk, and looking again later
 
@@ -215,7 +266,12 @@ sessions\<date>_<time>_<site>\
   session.json               sensors, modules, the samples
   raw\node_<n>\seg_*.parquet the raw data of the samples (n = module number)
   impacts\<sample>\          impacts.json, hits.csv, frf.csv, impacts.png
+  export\                    samples written out as single files (below)
 ```
+
+A **node** is a module of the chassis (node 1 = slot 1), there for the whole
+session. A **sample** is not a folder: it is a start and a stop time in
+`session.json`, and its data lies across the `seg_*` pieces of every node.
 
 - The impact page lists the samples of the session at its foot: **Check** any
   of them again, with other settings if wanted. **Session** at the top opens
@@ -228,6 +284,67 @@ sessions\<date>_<time>_<site>\
   ```
 - `frf.csv` holds magnitude, phase and coherence of every accelerometer, for
   work in other tools.
+
+### Reports to open in a browser
+
+- **The check of a set of hits.** Every check writes `impacts.html` into
+  `<session>\impacts\<sample>\`: the verdict, the hits, each accelerometer's
+  coherent band and FRF peaks, and the plots, as on the page. **Open
+  this check as a report** under the result on the impact page opens it in a
+  tab, to print or save. It needs `plotly.min.js`, which is written once into
+  the session folder: hand over the session folder, or print the page to PDF.
+- **The session.** **Session report** above the list of samples on the impact
+  page, or
+  ```
+  uv run nidaq-viblog session-report                      (the last session)
+  uv run nidaq-viblog session-report sessions\<session>
+  ```
+  writes `<session>\session_report.html`: when and with which setup the
+  session was recorded, the modules, the sensor on every input (model, serial
+  number, sensitivity, full scale, position), the field notes, and for every
+  sample its name, clock time, the level of each channel, the time history,
+  the narrowband spectrum of the accelerometers, and its hit check. It is one
+  file with everything in it (about 5 MB and up), so it can be sent by itself.
+  `--tz America/Denver` gives the times in another zone.
+
+The same from vibflow, as a PDF and a workbook (time history and amplitude
+spectrum of every sensor and sample, channel statistics), with the graph kept
+in this repository:
+
+```
+cd C:\Temp\vibflow
+uv run vibflow run C:\Temp\nidaq-viblog-main\nidaq-viblog-main\docs\vibflow_recipes\session_samples.json --set session.path=<session folder> --out <folder>
+```
+
+### Handing a sample to someone else, or to vibflow
+
+```
+uv run nidaq-viblog export                              (every sample of the last session)
+uv run nidaq-viblog export sessions\<session> --sample s003,s004
+uv run nidaq-viblog export sessions\<session> --format parquet     (or mat)
+```
+
+It writes, into `<session>\export\`, per sample:
+
+- `<session>_<sample>.csv`: a time column in seconds, then every channel under
+  its sensor's name and unit (`N-Z (g)`, `H (lbf)`), the force and the
+  accelerometers in one file. About 0.6 MB a second of sample at 5120 S/s
+  with eight channels; `--format parquet` is a sixth of that.
+- `<session>_<sample>.txt`: the test name, the clock time, the rate, whether
+  anything is missing, and for each column the sensor, model, serial number,
+  sensitivity, full scale, input and position, with the field notes of the
+  setup.
+
+Values are as recorded. Nothing is filtered or zeroed: the plate column still
+carries the weight standing on it. The session itself is not changed.
+
+vibflow's `impact_frf` recipe takes such a file as it is
+(`--set source.path=<the .csv>`); it cannot take the session folder, where the
+force and the accelerometers are read as separate recordings. For a **hammer**
+sample its hits and FRF peaks are the ones of the check here (bench,
+2026-12-16). For a **plate** sample they are not: it does not measure a drop
+from the standing weight, so it reads the drops about 4 % high and may leave a
+good drop out. Use the `frf.csv` of the check here for the plate.
 
 ## If something is wrong
 
